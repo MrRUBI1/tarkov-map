@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта Таркова</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#262e3c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#1a1f2b;--panel:#262e3c;--text:#e6e9ed;--accent:#4facfe;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body,html,#app{height:100%;overflow:hidden;font-family:Arial,sans-serif;background:#111;color:var(--text);}
+#app{display:flex;flex-direction:column;}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);flex-wrap:wrap;}
+#search{flex:1;min-width:120px;padding:6px 10px;border:none;border-radius:6px;}
+button{padding:6px 10px;border:none;border-radius:6px;cursor:pointer;}
+#toolbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+#roomBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+#roomCodeInput{width:90px;padding:6px 8px;border:none;border-radius:6px;}
+#roomStatus{font-size:12px;color:#9fd6ff;}
+#mapWrap{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;background:#222;cursor:grab;contain:layout paint;}
+#mapWrap.panning{cursor:grabbing;}
+#mapWrap.edit-mode{cursor:crosshair;}
+
+#mapViewport{position:absolute;left:0;top:0;will-change:left,top;}
+#mapImg{display:block;margin:0;padding:0;border:none;pointer-events:none;image-rendering:auto;}
+#markersLayer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:10;}
+
+.marker{
+  position:absolute;width:28px;height:28px;transform:translate3d(-50%,-50%,0);
+  cursor:grab;object-fit:contain;pointer-events:auto;will-change:transform;contain:strict;
+}
+.marker.dragging{cursor:grabbing;filter:brightness(1.2);}
+
+.room-marker{
+  position:absolute;width:28px;height:28px;transform:translate3d(-50%,-50%,0);
+  display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:20px;line-height:1;
+  background:transparent;border:none;pointer-events:auto;will-change:transform;user-select:none;
+  text-shadow:0 0 2px #000, 0 0 2px #000;contain:strict;
+}
+.room-marker.self.c0{ color:#ff3b3b; }
+.room-marker.self.c1{ color:#ffd23b; }
+.room-marker.self.c2{ color:#ff5cc8; }
+.room-marker.self.c3{ color:#000000; text-shadow:0 0 3px #fff, 0 0 3px #fff; }
+.room-marker.self.c4{
+  color:transparent;
+  background:linear-gradient(90deg, #ff3b3b 0 50%, #000000 50% 100%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  text-shadow:none;
+  filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #fff);
+}
+.room-marker.enemy{ color:#3b7bff; }
+.room-marker.dragging{cursor:grabbing;filter:brightness(1.2);}
+.room-marker.hover{ outline:2px solid #fff; border-radius:6px; }
+
+.card{position:fixed;left:0;top:0;max-width:360px;max-height:70vh;background:#fff;color:#111;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);padding:12px;z-index:100;display:none;overflow:auto;}
+.card.active{display:block;}
+.card h3{margin:0 0 6px;font-size:16px;padding-right:20px;}
+.card p{margin:0 0 8px;line-height:1.4;white-space:pre-wrap;}
+.card img{max-width:100%;border-radius:6px;margin:6px 0;}
+.close{position:absolute;top:8px;right:10px;background:none;border:none;font-size:18px;cursor:pointer;line-height:1;}
+footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;}
+@media(max-width:768px){.card{width:90%;max-height:60vh;}}
+
+.filter-panel{position:fixed;top:0;right:-310px;width:300px;height:100vh;background:#1a1f2b;border-left:2px solid var(--accent);display:flex;flex-direction:column;transition:right .3s ease;z-index:1000;overflow-y:auto;}
+.filter-panel.open{right:0;}
+.filter-header{padding:12px;background:var(--panel);display:flex;justify-content:space-between;align-items:center;font-weight:bold;}
+.close-btn{background:none;border:none;color:#fff;font-size:18px;cursor:pointer;}
+.filter-actions{padding:8px 12px;display:flex;gap:8px;}
+.filter-actions button{padding:4px 8px;font-size:12px;}
+.filter-category{margin-bottom:16px;}
+.filter-category h4{margin:0 0 8px 0;padding:8px 12px;background:#262e3c;font-size:14px;}
+.filter-category-controls{display:flex;gap:8px;padding:4px 12px;margin-bottom:4px;}
+.filter-category-controls button{padding:2px 6px;font-size:11px;}
+.filter-item{display:flex;align-items:center;gap:6px;padding:4px 12px;cursor:pointer;}
+.filter-item input[type="checkbox"]{transform:scale(.9);}
+.filter-item.active-type{background:rgba(79,172,254,.25);outline:1px solid var(--accent);}
+.filter-item img{object-fit:contain;}
+.open-filter-btn{position:fixed;top:50%;right:0;transform:translateY(-50%);background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:4px 0 0 4px;cursor:pointer;z-index:999;}
+
+.zoom-reset-btn{position:absolute;top:10px;left:10px;z-index:30;background:rgba(26,31,43,.9);color:#fff;border:1px solid var(--accent);padding:6px 10px;border-radius:6px;font-size:12px;cursor:pointer;display:none;}
+.zoom-reset-btn.show{display:block;}
+
+.photo-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;}
+.photo-actions button{padding:6px 10px;font-size:13px;border-radius:4px;border:none;cursor:pointer;}
+.photo-preview{margin:6px 0;max-height:180px;object-fit:contain;display:block;border-radius:6px;border:1px solid #ddd;cursor:zoom-in;}
+
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;z-index:2000;padding:24px;cursor:zoom-out;}
+.lightbox.open{display:flex;}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 0 32px rgba(0,0,0,.8);cursor:default;}
+.lightbox-close{position:fixed;top:14px;right:18px;background:rgba(255,255,255,.12);color:#fff;border:none;font-size:26px;line-height:1;width:40px;height:40px;border-radius:50%;cursor:pointer;z-index:2001;}
+.lightbox-close:hover{background:rgba(255,255,255,.25);}
+
+.marker-tip{
+  position:fixed;z-index:2100;background:#141a24;color:#fff;border:1px solid var(--accent);
+  border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.3;max-width:280px;
+  box-shadow:0 6px 18px rgba(0,0,0,.55);opacity:0;visibility:hidden;pointer-events:none;
+  transform:translateY(4px);transition:opacity .12s ease, transform .12s ease, visibility .12s ease;
+}
+.marker-tip.show{opacity:1;visibility:visible;transform:translateY(0);}
+.marker-tip .tip-title{font-weight:bold;font-size:13px;margin-bottom:2px;color:#fff;word-break:break-word;}
+.marker-tip .tip-note{color:#cfd8e3;font-size:12px;margin-bottom:4px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto;}
+.marker-tip .tip-photo{display:block;max-width:220px;max-height:140px;object-fit:contain;border-radius:6px;border:1px solid #2e3b4e;margin-top:4px;pointer-events:auto;cursor:zoom-in;}
+
+.room-hint{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:40;background:rgba(20,26,36,.9);border:1px solid var(--accent);border-radius:8px;padding:6px 10px;font-size:12px;color:#cfd8e3;display:none;}
+.room-hint.show{display:block;}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <select id="mapSelect"></select>
+  <input type="text" id="search" placeholder="Поиск по названию/заметке...">
+  <button id="toggleEdit">Редактировать</button>
+  <div id="toolbar">
+    <button id="saveBtn">Сохранить</button>
+    <button id="loadBtn">Загрузить</button>
+    <button id="addTypeBtn">Типы меток</button>
+    <button id="bindFileBtn" title="Выбрать файл data.json для автосохранения">Автосохранение в файл</button>
+    <button id="photosDirBtn" title="Выбрать папку для хранения фото">Папка для фото</button>
+  </div>
+  <div id="roomBar">
+    <button id="createRoomBtn">Создать комнату</button>
+    <input id="roomCodeInput" placeholder="Код" maxlength="4" inputmode="numeric">
+    <button id="joinRoomBtn">Войти в комнату</button>
+    <button id="leaveRoomBtn" style="display:none;">Выйти из комнаты</button>
+    <span id="roomStatus"></span>
+  </div>
+</header>
+<div id="types"></div>
+<div id="mapWrap">
+  <div id="mapViewport">
+    <img id="mapImg" src="" alt="Карта">
+  </div>
+  <div id="markersLayer"></div>
+  <button class="zoom-reset-btn" id="zoomResetBtn" title="Сбросить масштаб">Сброс</button>
+  <div class="room-hint" id="roomHint">Клавиши: Я/Z — метка «Я», П/G — «Противник», Delete — удалить метку под курсором, Э/' — удалить все метки (только клавиатура)</div>
+</div>
+<footer>Карта Таркова — прототип | Колесо мыши — зум, зажать и тянуть — панорама</footer>
+
+<div class="card" id="card"><button class="close" id="closeCard">×</button><h3 id="cardTitle"></h3><p id="cardNote"></p><div id="cardPhotoWrap"></div></div>
+<div class="lightbox" id="lightbox"><button class="lightbox-close" id="lightboxClose">×</button><img id="lightboxImg" src="" alt="Фото"></div>
+
+<div id="typesOverlay" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:200;">
+  <div style="background:#222;padding:20px;border-radius:12px;max-width:500px;width:90%;">
+    <h3>Типы меток</h3>
+    <div id="typesList"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;">
+      <input type="text" id="newTypeLabel" placeholder="Название типа">
+      <input type="file" id="newTypeIcon" accept="image/*">
+      <button id="addTypeSave">Добавить</button>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+      <button id="closeTypes">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div id="filterPanel" class="filter-panel">
+  <div class="filter-header"><span>Фильтры меток</span><button id="closeFilterPanel" class="close-btn">×</button></div>
+  <div class="filter-actions">
+    <button id="selectAllBtn">Выделить всё</button>
+    <button id="deselectAllBtn">Снять всё</button>
+  </div>
+  <div id="filterCategories"></div>
+</div>
+<button id="openFilterPanel" class="open-filter-btn">Фильтры</button>
+<div id="floorPanel" class="floor-panel"></div>
+</div>
+
+<script>
+(() => {
+  let isEdit = false;
+  let mapCfg = null;
+  let currentLayer = null;
+  let markers = [];
+  let activeTypeId = null;
+  let boundFileHandle = null;
+  let photosDirHandle = null;
+
+  let ws = null;
+  let roomCode = null;
+  let roomMode = false;
+  let myPeerId = null;
+  let myColorIndex = 0;
+  let roomMarkers = new Map();
+
+  let lastMapClient = {x: 0, y: 0, valid: false};
+  let hoverRoomMarkerId = null;
+
+  const MAPS = [
+    {id:'customs',    name:'Таможня',        layers:[{key:'main', label:'', image:'tamoga_map.png'}]},
+    {id:'bereg',      name:'Берег',          layers:[{key:'main', label:'', image:'bereg.png'}]},
+    {id:'epicentr',   name:'Эпицентр',       layers:[{key:'main', label:'', image:'epicentr.png'}]},
+    {id:'forest',     name:'Лес',            layers:[{key:'main', label:'', image:'forest.png'}]},
+    {id:'labirint',   name:'Лабиринт',       layers:[{key:'main', label:'', image:'labirint.png'}]},
+    {id:'laboratory', name:'Лаборатория',    layers:[{key:'main', label:'', image:'laboratory.png'}]},
+    {id:'ledokol',    name:'Ледокол',        layers:[{key:'main', label:'', image:'ledokol.png'}]},
+    {id:'lighthouse', name:'Маяк',           layers:[{key:'main', label:'', image:'lighthouse.png'}]},
+    {id:'razvazka',   name:'Развязка',       layers:[{key:'main', label:'', image:'razvazka.png'}]},
+    {id:'rezerv',     name:'Резерв',         layers:[{key:'main', label:'', image:'rezerv.png'}]},
+    {id:'terminal',   name:'Терминал',       layers:[{key:'main', label:'', image:'terminal.png'}]},
+    {id:'ulicy',      name:'Улицы Таркова',  layers:[{key:'main', label:'', image:'uluci.png'}]},
+    {id:'zavod',      name:'Завод',          layers:[{key:'main', label:'', image:'zavod1.png'}]}
+  ];
+
+  const FALLBACK_ICON = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="6" fill="#888"/><text x="16" y="22" font-family="Arial" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">?</text></svg>'
+  );
+
+  const BASE_TYPES = [
+    {id:'quest_point',label:'Квестовая точка',category:'quests_keys',icon:'metki/quest.png'},
+    {id:'locked_door',label:'Запертые двери',category:'quests_keys',icon:'metki/zaperto.png'},
+    {id:'switch',label:'Рубильник/кнопка',category:'quests_keys',icon:'metki/rubil.png'},
+    {id:'key_spawn',label:'Спавн ключей',category:'quests_keys',icon:'metki/spawnkeys.png'},
+    {id:'pmc_spawn',label:'Спавн ЧВК',category:'spawns_enemies',icon:'metki/spawnPMC.png'},
+    {id:'scav_spawn',label:'Спавн диких',category:'spawns_enemies',icon:'metki/spawnDikiy.png'},
+    {id:'sniper_scav',label:'Снайпер-дикий',category:'spawns_enemies',icon:'metki/sniper.png'},
+    {id:'boss',label:'Босс',category:'spawns_enemies',icon:'metki/boss.png'},
+    {id:'cultist',label:'Сектанты',category:'spawns_enemies',icon:'metki/sect.png'},
+    {id:'mounted_weapon',label:'Станковое оружие',category:'spawns_enemies',icon:'metki/stank.png'},
+    {id:'stash',label:'Тайник',category:'loot_containers',icon:'metki/taink.png'},
+    {id:'weapon_box',label:'Оружейный ящик',category:'loot_containers',icon:'metki/orug.png'},
+    {id:'ammo_box',label:'Патронный ящик',category:'loot_containers',icon:'metki/patron.png'},
+    {id:'medbag',label:'Медсумка',category:'loot_containers',icon:'metki/medsumk.png'},
+    {id:'medkit',label:'Медукладка',category:'loot_containers',icon:'metki/medukladka.png'},
+    {id:'safe',label:'Сейф',category:'loot_containers',icon:'metki/seif.png'},
+    {id:'pc_case',label:'Системный блок',category:'loot_containers',icon:'metki/sisblock.png'},
+    {id:'filing_cabinet',label:'Картотека',category:'loot_containers',icon:'metki/kartoteka.png'},
+    {id:'jacket',label:'Куртка',category:'loot_containers',icon:'metki/kurtk.png'},
+    {id:'grenade_box',label:'Гранатный ящик',category:'loot_containers',icon:'metki/granat.png'},
+    {id:'tool_box',label:'Ящик с инструментами',category:'loot_containers',icon:'metki/instrument.png'},
+    {id:'scav_corpse',label:'Труп Дикого',category:'loot_containers',icon:'metki/trupdik.png'},
+    {id:'cash_register',label:'Касса',category:'loot_containers',icon:'metki/kassa.png'},
+    {id:'sports_bag',label:'Спортивная сумка',category:'loot_containers',icon:'metki/sport.png'},
+    {id:'wooden_box',label:'Деревянный ящик',category:'loot_containers',icon:'metki/derev.png'},
+    {id:'valuables',label:'Ценности',category:'loot_containers',icon:'metki/cennost.png'},
+    {id:'figurine',label:'Фигурки',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'figurine_sectant',label:'Фигурка сектанта',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'figurine_elvisvista',label:'Фигурка Elvisvista',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'figurine_trader',label:'Фигурка Торговца',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'figurine_boss',label:'Фигурка Босса',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'figurine_dikiy',label:'Фигурка Дикого',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'figurine_pmc',label:'Фигурка ЧВК',category:'loot_containers',icon:'metki/figur.png'},
+    {id:'exit_pmc',label:'Выход ЧВК',category:'exits_transitions',icon:'metki/exitPMC.png'},
+    {id:'exit_scav',label:'Выход Диких',category:'exits_transitions',icon:'metki/exitDikiy.png'},
+    {id:'transition',label:'Переход',category:'exits_transitions',icon:'metki/perehod.png'}
+  ];
+
+  let types = BASE_TYPES.slice();
+
+  const els = {
+    mapSelect: document.getElementById('mapSelect'),
+    search: document.getElementById('search'),
+    toggleEdit: document.getElementById('toggleEdit'),
+    saveBtn: document.getElementById('saveBtn'),
+    loadBtn: document.getElementById('loadBtn'),
+    addTypeBtn: document.getElementById('addTypeBtn'),
+    bindFileBtn: document.getElementById('bindFileBtn'),
+    photosDirBtn: document.getElementById('photosDirBtn'),
+    createRoomBtn: document.getElementById('createRoomBtn'),
+    joinRoomBtn: document.getElementById('joinRoomBtn'),
+    leaveRoomBtn: document.getElementById('leaveRoomBtn'),
+    roomCodeInput: document.getElementById('roomCodeInput'),
+    roomStatus: document.getElementById('roomStatus'),
+    roomHint: document.getElementById('roomHint'),
+    typesDiv: document.getElementById('types'),
+    mapWrap: document.getElementById('mapWrap'),
+    mapViewport: document.getElementById('mapViewport'),
+    markersLayer: document.getElementById('markersLayer'),
+    mapImg: document.getElementById('mapImg'),
+    zoomResetBtn: document.getElementById('zoomResetBtn'),
+    card: document.getElementById('card'),
+    closeCard: document.getElementById('closeCard'),
+    cardTitle: document.getElementById('cardTitle'),
+    cardNote: document.getElementById('cardNote'),
+    cardPhotoWrap: document.getElementById('cardPhotoWrap'),
+    typesOverlay: document.getElementById('typesOverlay'),
+    typesList: document.getElementById('typesList'),
+    newTypeLabel: document.getElementById('newTypeLabel'),
+    newTypeIcon: document.getElementById('newTypeIcon'),
+    addTypeSave: document.getElementById('addTypeSave'),
+    closeTypes: document.getElementById('closeTypes'),
+    filterPanel: document.getElementById('filterPanel'),
+    filterCategories: document.getElementById('filterCategories'),
+    floorPanel: document.getElementById('floorPanel'),
+    lightbox: document.getElementById('lightbox'),
+    lightboxImg: document.getElementById('lightboxImg'),
+    lightboxClose: document.getElementById('lightboxClose')
+  };
+
+  function $(q){ return document.querySelector(q); }
+  function $$(q){ return document.querySelectorAll(q); }
+
+  function wsConnect(){
+    return new Promise((resolve, reject) => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(proto + '://' + location.host);
+      ws.onopen = () => resolve();
+      ws.onerror = (e) => reject(e);
+      ws.onmessage = (ev) => {
+        let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+        handleRoomMessage(msg);
+      };
+      ws.onclose = () => { if (roomCode) setRoomStatus('Соединение потеряно'); };
+    });
+  }
+
+  function setRoomStatus(t){ els.roomStatus.textContent = t || ''; }
+
+  function clearRoomMarkersLocal(){
+    roomMarkers.clear();
+    $$('.room-marker').forEach(e => e.remove());
+    hoverRoomMarkerId = null;
+  }
+
+  function enterRoomUI(code){
+    roomCode = code;
+    roomMode = true;
+    els.leaveRoomBtn.style.display = '';
+    els.createRoomBtn.style.display = 'none';
+    els.joinRoomBtn.style.display = 'none';
+    els.roomCodeInput.style.display = 'none';
+    els.roomHint.classList.add('show');
+    setRoomStatus('Комната: ' + code);
+    markerEls.forEach(({el}) => el.remove());
+    markerEls.clear();
+    syncRoomMarkers();
+    renderRoomTypes();
+    els.mapWrap.classList.add('edit-mode');
+  }
+
+  function exitRoomUI(){
+    roomCode = null;
+    roomMode = false;
+    myPeerId = null;
+    myColorIndex = 0;
+    clearRoomMarkersLocal();
+    els.leaveRoomBtn.style.display = 'none';
+    els.createRoomBtn.style.display = '';
+    els.joinRoomBtn.style.display = '';
+    els.roomCodeInput.style.display = '';
+    els.roomHint.classList.remove('show');
+    setRoomStatus('');
+    if (!isEdit){
+      els.mapWrap.classList.remove('edit-mode');
+      els.mapWrap.onclick = null;
+    }
+    renderTypes();
+    syncMarkers();
+    applyFilter();
+  }
+
+  function handleRoomMessage(msg){
+    if (msg.type === 'room_created'){
+      myPeerId = msg.id;
+      myColorIndex = (typeof msg.colorIndex === 'number') ? msg.colorIndex : 0;
+      enterRoomUI(msg.code);
+      if (msg.mapId && mapCfg && mapCfg.id !== msg.mapId){
+        const m = MAPS.find(x => x.id === msg.mapId);
+        if (m) setMap(m);
+      }
+      return;
+    }
+    if (msg.type === 'room_joined'){
+      myPeerId = msg.id;
+      myColorIndex = (typeof msg.colorIndex === 'number') ? msg.colorIndex : 0;
+      roomMarkers.clear();
+      (msg.markers || []).forEach(m => roomMarkers.set(m.id, m));
+      enterRoomUI(msg.code);
+      if (msg.mapId){
+        const m = MAPS.find(x => x.id === msg.mapId);
+        if (m) setMap(m);
+      }
+      syncRoomMarkers();
+      return;
+    }
+    if (msg.type === 'map_changed'){
+      const m = MAPS.find(x => x.id === msg.mapId);
+      if (m){
+        if (els.mapSelect.value !== msg.mapId) els.mapSelect.value = msg.mapId;
+        setMap(m);
+      }
+      clearRoomMarkersLocal();
+      return;
+    }
+    if (msg.type === 'marker_added'){
+      roomMarkers.set(msg.marker.id, msg.marker);
+      renderOneRoomMarker(msg.marker);
+      return;
+    }
+    if (msg.type === 'marker_moved'){
+      const mm = roomMarkers.get(msg.id);
+      if (mm){ mm.x = msg.x; mm.y = msg.y; updateRoomMarkerEl(mm); }
+      return;
+    }
+    if (msg.type === 'marker_removed'){
+      roomMarkers.delete(msg.id);
+      const el = document.querySelector('.room-marker[data-id="' + msg.id + '"]');
+      if (el) el.remove();
+      return;
+    }
+    if (msg.type === 'markers_cleared'){
+      clearRoomMarkersLocal();
+      return;
+    }
+    if (msg.type === 'room_closed'){
+      alert('Хост закрыл комнату');
+      exitRoomUI();
+      return;
+    }
+    if (msg.type === 'error'){
+      alert(msg.message || 'Ошибка комнаты');
+      return;
+    }
+  }
+
+  els.createRoomBtn.onclick = async () => {
+    if (!ws || ws.readyState !== 1){
+      try { await wsConnect(); } catch(e){ alert('Не удалось подключиться к серверу'); return; }
+    }
+    ws.send(JSON.stringify({ type:'create_room', mapId: mapCfg ? mapCfg.id : 'customs' }));
+  };
+
+  els.joinRoomBtn.onclick = async () => {
+    const code = (els.roomCodeInput.value || '').trim();
+    if (!/^\d{4}$/.test(code)){ alert('Введите 4-значный код комнаты'); return; }
+    if (!ws || ws.readyState !== 1){
+      try { await wsConnect(); } catch(e){ alert('Не удалось подключиться к серверу'); return; }
+    }
+    ws.send(JSON.stringify({ type:'join_room', code }));
+  };
+
+  els.leaveRoomBtn.onclick = () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'leave_room' }));
+    exitRoomUI();
+  };
+
+  function roomMarkerChar(type){ return type === 'enemy' ? 'П' : 'Я'; }
+  function roomMarkerClass(type){ return type === 'enemy' ? 'enemy' : 'self'; }
+
+  function roomMarkerScreenPos(m){
+    const b = baseRect();
+    return { x: b.left + panX + m.x * b.width * zoom, y: b.top + panY + m.y * b.height * zoom };
+  }
+
+  function updateRoomMarkerEl(m){
+    const el = document.querySelector('.room-marker[data-id="' + m.id + '"]');
+    if (!el) return;
+    const pos = roomMarkerScreenPos(m);
+    const size = markerScreenSize();
+    el.style.transform = 'translate3d(' + (pos.x - size/2) + 'px,' + (pos.y - size/2) + 'px,0)';
+    el.style.width = size + 'px';
+    el.style.height = size + 'px';
+    el.style.fontSize = Math.round(size * 0.72) + 'px';
+  }
+
+  function renderOneRoomMarker(m){
+    if (!roomMode) return;
+    if (document.querySelector('.room-marker[data-id="' + m.id + '"]')) return;
+    const el = document.createElement('div');
+    let cls = 'room-marker ' + roomMarkerClass(m.type);
+    if (m.type === 'self'){
+      const ci = (typeof m.colorIndex === 'number') ? m.colorIndex : 0;
+      cls += ' c' + Math.min(ci, 4);
+    }
+    el.className = cls;
+    el.dataset.id = m.id;
+    el.textContent = roomMarkerChar(m.type);
+    el.title = m.type === 'enemy' ? 'Противник' : 'Я';
+    els.markersLayer.appendChild(el);
+    updateRoomMarkerEl(m);
+
+    el.addEventListener('pointerenter', () => {
+      hoverRoomMarkerId = m.id;
+      el.classList.add('hover');
+    });
+    el.addEventListener('pointerleave', () => {
+      if (hoverRoomMarkerId === m.id) hoverRoomMarkerId = null;
+      el.classList.remove('hover');
+    });
+
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'remove_marker', id: m.id }));
+    });
+
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const b = baseRect();
+      const startX = e.clientX, startY = e.clientY;
+      const origX = m.x, origY = m.y;
+      el.classList.add('dragging');
+      try { el.setPointerCapture(e.pointerId); } catch(_){}
+      function onMove(ev){
+        const dx = ev.clientX - startX, dy = ev.clientY - startY;
+        m.x = Math.min(1, Math.max(0, origX + dx / (b.width * zoom)));
+        m.y = Math.min(1, Math.max(0, origY + dy / (b.height * zoom)));
+        updateRoomMarkerEl(m);
+      }
+      function onUp(ev){
+        el.classList.remove('dragging');
+        el.removeEventListener('pointermove', onMove);
+        el.removeEventListener('pointerup', onUp);
+        try { el.releasePointerCapture(ev.pointerId); } catch(_){}
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'move_marker', id: m.id, x: m.x, y: m.y }));
+      }
+      el.addEventListener('pointermove', onMove);
+      el.addEventListener('pointerup', onUp);
+    });
+  }
+
+  function syncRoomMarkers(){
+    $$('.room-marker').forEach(e => e.remove());
+    roomMarkers.forEach(m => renderOneRoomMarker(m));
+  }
+
+  function updateRoomMarkersLayout(){
+    if (!roomMode) return;
+    roomMarkers.forEach(m => updateRoomMarkerEl(m));
+  }
+
+  const IDB_DB = 'tarkovMapDB', IDB_STORE = 'handles';
+  function idbOpen(){ return new Promise((res, rej) => { const r = indexedDB.open(IDB_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(IDB_STORE); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+  async function idbPut(key, val){ const db = await idbOpen(); return new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(val, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+  async function idbGet(key){ const db = await idbOpen(); return new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readonly'); const req = tx.objectStore(IDB_STORE).get(key); req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); }); }
+
+  const tipEl = document.createElement('div');
+  tipEl.className = 'marker-tip';
+  document.body.appendChild(tipEl);
+  let tipTimer = null;
+
+  function buildTipContent(m){
+    const label = (!isDefaultTitle(m) && m.title) ? m.title : typeLabelFor(m);
+    tipEl.innerHTML = '';
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'tip-title'; titleDiv.textContent = label; tipEl.appendChild(titleDiv);
+    if (m.note && !isDefaultNote(m)){
+      const noteDiv = document.createElement('div');
+      noteDiv.className = 'tip-note'; noteDiv.textContent = m.note; tipEl.appendChild(noteDiv);
+    }
+    if (m.photo){
+      const img = document.createElement('img');
+      img.className = 'tip-photo'; img.src = m.photo; img.alt = 'Фото'; img.title = 'Нажмите, чтобы открыть на весь экран';
+      img.addEventListener('click', (e) => { e.stopPropagation(); openLightbox(m.photo); });
+      tipEl.appendChild(img);
+    }
+  }
+
+  function showTipNearEl(m, targetEl){
+    buildTipContent(m);
+    tipEl.classList.add('show');
+    const pad = 10;
+    const r = targetEl ? targetEl.getBoundingClientRect() : null;
+    const tipW = tipEl.offsetWidth || 200, tipH = tipEl.offsetHeight || 40;
+    let x, y;
+    if (r){ x = r.left + r.width/2 - tipW/2; y = r.top - tipH - 10; if (y < pad) y = r.bottom + 10; }
+    else { x = window.innerWidth/2 - tipW/2; y = window.innerHeight/2 - tipH/2; }
+    if (x < pad) x = pad;
+    if (x + tipW > window.innerWidth - pad) x = window.innerWidth - tipW - pad;
+    if (y < pad) y = pad;
+    if (y + tipH > window.innerHeight - pad) y = window.innerHeight - tipH - pad;
+    tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+    clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 5000);
+  }
+  function hideTip(){ tipEl.classList.remove('show'); tipEl.innerHTML = ''; clearTimeout(tipTimer); }
+  document.addEventListener('pointerdown', (e) => { if (e.target.closest('.marker')) return; if (e.target.closest('.marker-tip')) return; hideTip(); }, true);
+  document.addEventListener('wheel', hideTip, {passive:true});
+
+  function iconImg(src, size){ const img = document.createElement('img'); img.width = size; img.height = size; img.src = src || FALLBACK_ICON; img.onerror = () => { img.onerror = null; img.src = FALLBACK_ICON; }; return img; }
+  function iconForMarker(m){ const t = types.find(x => x.id === m.type); return (t && t.icon) ? t.icon : FALLBACK_ICON; }
+
+  function dedupeMarkers(arr){
+    const seen = new Set(); const out = [];
+    (arr || []).forEach(m => {
+      if (!m || typeof m !== 'object') return;
+      let id = m.id ? String(m.id) : ('m' + Math.random().toString(36).slice(2));
+      let base = id, k = 1; while (seen.has(id)){ id = base + '_' + (k++); }
+      seen.add(id);
+      out.push(Object.assign({ title: 'Новая точка', note: 'Заметка...', photo: '', photoFile: '' }, m, {id}));
+    });
+    return out;
+  }
+
+  let zoom = 1, panX = 0, panY = 0;
+  const MIN_ZOOM = 1, MAX_ZOOM = 8;
+  const markerEls = new Map();
+
+  function baseRect(){
+    const wr = els.mapWrap.getBoundingClientRect();
+    const nw = els.mapImg.naturalWidth || 1920, nh = els.mapImg.naturalHeight || 1080;
+    const scale = Math.min(wr.width / nw, wr.height / nh);
+    const w = nw * scale, h = nh * scale;
+    return {left:(wr.width-w)/2, top:(wr.height-h)/2, width:w, height:h};
+  }
+
+  function applyTransform(){
+    const b = baseRect(); const w = b.width * zoom, h = b.height * zoom;
+    els.mapImg.style.width = w + 'px'; els.mapImg.style.height = h + 'px';
+    els.mapViewport.style.left = (b.left + panX) + 'px'; els.mapViewport.style.top = (b.top + panY) + 'px';
+    els.mapViewport.style.width = w + 'px'; els.mapViewport.style.height = h + 'px';
+    els.zoomResetBtn.classList.toggle('show', zoom !== 1 || panX !== 0 || panY !== 0);
+  }
+
+  function markerScreenSize(){ return Math.min(36, 28 * (1 + Math.max(0, zoom - 3) * 0.06)); }
+
+  function updateMarkersLayout(){
+    const b = baseRect(); const size = markerScreenSize();
+    markerEls.forEach(({m, el}) => {
+      const sx = b.left + panX + m.x * b.width * zoom, sy = b.top + panY + m.y * b.height * zoom;
+      el.style.transform = 'translate3d(' + (sx - size/2) + 'px,' + (sy - size/2) + 'px,0)';
+      el.style.width = size + 'px'; el.style.height = size + 'px';
+    });
+    updateRoomMarkersLayout();
+  }
+
+  function resetZoom(){ zoom = 1; panX = 0; panY = 0; applyTransform(); updateMarkersLayout(); }
+  els.zoomResetBtn.onclick = (e) => { e.stopPropagation(); resetZoom(); };
+
+  els.mapWrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = els.mapWrap.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    const oldZoom = zoom; const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    let newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, oldZoom * factor));
+    if (newZoom === oldZoom) return;
+    panX = cx - (cx - panX) * (newZoom / oldZoom);
+    panY = cy - (cy - panY) * (newZoom / oldZoom);
+    zoom = newZoom;
+    applyTransform(); updateMarkersLayout();
+  }, {passive:false});
+
+  let isPanning = false, panStart = null, movedDuringPan = false;
+  els.mapWrap.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.marker')) return;
+    if (e.target.closest('.room-marker')) return;
+    if (e.button !== 0) return;
+    isPanning = true; movedDuringPan = false;
+    panStart = {x:e.clientX, y:e.clientY, panX, panY};
+    els.mapWrap.classList.add('panning');
+    try { els.mapWrap.setPointerCapture(e.pointerId); } catch(_){}
+  });
+  els.mapWrap.addEventListener('pointermove', (e) => {
+    lastMapClient = {x: e.clientX, y: e.clientY, valid: true};
+    if (!isPanning) return;
+    const dx = e.clientX - panStart.x, dy = e.clientY - panStart.y;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) movedDuringPan = true;
+    panX = panStart.panX + dx; panY = panStart.panY + dy;
+    applyTransform(); updateMarkersLayout();
+  });
+  function endPan(e){
+    if (!isPanning) return;
+    isPanning = false; els.mapWrap.classList.remove('panning');
+    try { els.mapWrap.releasePointerCapture(e.pointerId); } catch(_){}
+    setTimeout(() => { movedDuringPan = false; }, 0);
+  }
+  els.mapWrap.addEventListener('pointerup', endPan);
+  els.mapWrap.addEventListener('pointercancel', endPan);
+
+  function openLightbox(src){ if (!src) return; els.lightboxImg.src = src; els.lightbox.classList.add('open'); }
+  function closeLightbox(){ els.lightbox.classList.remove('open'); els.lightboxImg.src = ''; }
+  els.lightboxClose.onclick = (e) => { e.stopPropagation(); closeLightbox(); };
+  els.lightbox.onclick = (e) => { if (e.target === els.lightbox) closeLightbox(); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && els.lightbox.classList.contains('open')) closeLightbox(); });
+
+  document.getElementById('openFilterPanel').onclick = () => els.filterPanel.classList.add('open');
+  document.getElementById('closeFilterPanel').onclick = () => els.filterPanel.classList.remove('open');
+  document.getElementById('selectAllBtn').onclick = () => { $$('#filterPanel input[type="checkbox"]').forEach(chk => chk.checked = true); applyFilter(); };
+  document.getElementById('deselectAllBtn').onclick = () => { $$('#filterPanel input[type="checkbox"]').forEach(chk => chk.checked = false); applyFilter(); };
+
+  function compressImageDataUrl(dataUrl, maxSide = 1000, quality = 0.8){
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.naturalWidth, h = img.naturalHeight;
+        if (Math.max(w, h) > maxSide){ const k = maxSide / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  function snapshot(){ return { markers, customTypes: types.filter(t => t.category === 'custom'), mapId: mapCfg ? mapCfg.id : 'customs', layer: currentLayer }; }
+
+  let saveTimer = null;
+  function saveState(){
+    const json = JSON.stringify(snapshot());
+    try { localStorage.setItem('tarkovMapData', json); localStorage.setItem('tarkovMapDataBackup', json); }
+    catch(e){ try { const light = snapshot(); light.markers = light.markers.map(m => Object.assign({}, m, {photo: ''})); localStorage.setItem('tarkovMapData', JSON.stringify(light)); localStorage.setItem('tarkovMapDataBackup', JSON.stringify(light)); } catch(_){} }
+    if (boundFileHandle){
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        try { const w = await boundFileHandle.createWritable(); await w.write(JSON.stringify({ maps: MAPS.map(m => ({id:m.id, name:m.name, layers:m.layers})), markers, customTypes: types.filter(t => t.category === 'custom') }, null, 2)); await w.close(); } catch(e){}
+      }, 300);
+    }
+  }
+
+  function rebuildTypes(customTypes){
+    types = BASE_TYPES.slice();
+    if (Array.isArray(customTypes)){ customTypes.forEach(ct => { if (ct && ct.id && ct.icon && !types.some(t => t.id === ct.id)) types.push({id:ct.id, label:ct.label || 'Тип', category:'custom', icon:ct.icon}); }); }
+  }
+
+  async function resolvePhotoFiles(){
+    if (!photosDirHandle) return;
+    for (const m of markers){
+      if (m.photoFile && !m.photo){
+        try { const fh = await photosDirHandle.getFileHandle(m.photoFile); const file = await fh.getFile(); m.photo = await new Promise(res => { const r = new FileReader(); r.onload = ev => res(ev.target.result); r.readAsDataURL(file); }); } catch(e){}
+      }
+    }
+    syncMarkers(); applyFilter();
+  }
+
+  function loadState(){
+    try {
+      let raw = localStorage.getItem('tarkovMapData'); if (!raw) raw = localStorage.getItem('tarkovMapDataBackup');
+      if (raw){
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.markers)) markers = dedupeMarkers(d.markers);
+        rebuildTypes(d.customTypes || []);
+        if (d.mapId){
+          const m = MAPS.find(x => x.id === d.mapId);
+          if (m){
+            els.mapSelect.value = m.id;
+            mapCfg = m;
+            currentLayer = (d.layer && m.layers.some(l => l.key === d.layer)) ? d.layer : m.layers[0].key;
+            updateMapImage();
+            renderFloorPanel();
+          }
+        }
+      }
+    } catch(e){}
+    renderTypes(); syncMarkers(); applyFilter();
+  }
+
+  els.saveBtn.onclick = async () => {
+    saveState();
+    const content = JSON.stringify({ maps: MAPS.map(m => ({id:m.id, name:m.name, layers:m.layers})), markers, customTypes: types.filter(t => t.category === 'custom') }, null, 2);
+    if (window.showSaveFilePicker){
+      try { const handle = await window.showSaveFilePicker({ suggestedName: 'data.json', types: [{description:'JSON', accept:{'application/json':['.json']}}] }); const w = await handle.createWritable(); await w.write(content); await w.close(); boundFileHandle = handle; alert('Сохранено в выбранный файл. Теперь изменения будут автосохраняться в него.'); return; } catch(e){ if (e && e.name === 'AbortError') return; }
+    }
+    download('data.json', content, 'application/json'); alert('Данные сохранены локально и выгружены в data.json');
+  };
+
+  els.loadBtn.onclick = () => {
+    const input = document.createElement('input'); input.type = 'file'; input.accept = '.json';
+    input.onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (Array.isArray(d.markers)) markers = dedupeMarkers(d.markers); rebuildTypes(Array.isArray(d.customTypes) ? d.customTypes : []); renderTypes(); syncMarkers(); applyFilter(); saveState(); resolvePhotoFiles(); alert('Файл загружен'); } catch(err){ alert('Ошибка чтения JSON'); } };
+      r.readAsText(f);
+    };
+    input.click();
+  };
+
+  els.bindFileBtn.onclick = async () => {
+    if (!window.showSaveFilePicker){ alert('Ваш браузер не поддерживает автосохранение в файл. Используйте кнопку «Сохранить» или Chrome/Edge.'); return; }
+    try { const handle = await window.showSaveFilePicker({ suggestedName: 'data.json', types: [{description:'JSON', accept:{'application/json':['.json']}}] }); boundFileHandle = handle; saveState(); alert('Файл привязан. Изменения будут автосохраняться.'); } catch(e){ if (e && e.name !== 'AbortError') alert('Не удалось привязать файл: ' + e.message); }
+  };
+
+  els.photosDirBtn.onclick = async () => {
+    if (!window.showDirectoryPicker){ alert('Ваш браузер не поддерживает выбор папки. Используйте Chrome/Edge.'); return; }
+    try { const dir = await window.showDirectoryPicker(); photosDirHandle = dir; await idbPut('photosDir', dir); alert('Папка для фото выбрана: ' + dir.name); } catch(e){ if (e && e.name !== 'AbortError') alert('Не удалось выбрать папку: ' + e.message); }
+  };
+
+  function download(name, content, mime){ const blob = new Blob([content], {type: mime || 'text/plain'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+
+  function getLayer(map, key){ return (map.layers.find(l => l.key === key) || map.layers[0]); }
+  function updateMapImage(){
+    const layer = getLayer(mapCfg, currentLayer);
+    els.mapImg.src = layer.image;
+    els.mapImg.onload = () => { applyTransform(); updateMarkersLayout(); };
+  }
+  function setMap(cfg, layerKey){
+    mapCfg = cfg; currentLayer = layerKey || cfg.layers[0].key;
+    if (els.mapSelect.value !== cfg.id) els.mapSelect.value = cfg.id;
+    updateMapImage(); renderFloorPanel(); syncMarkers(); applyFilter();
+  }
+  function renderFloorPanel(){
+    els.floorPanel.innerHTML = '';
+    if (!mapCfg || mapCfg.layers.length <= 1){ els.floorPanel.classList.remove('show'); return; }
+    mapCfg.layers.forEach(layer => { const btn = document.createElement('button'); btn.className = 'floor-btn' + (layer.key === currentLayer ? ' active' : ''); btn.textContent = layer.label || layer.key; btn.onclick = () => { currentLayer = layer.key; updateMapImage(); renderFloorPanel(); syncMarkers(); applyFilter(); }; els.floorPanel.appendChild(btn); });
+    els.floorPanel.classList.add('show');
+  }
+
+  els.mapImg.onerror = () => { els.mapImg.onerror = null; els.mapImg.src = placeholderMap(); };
+  function placeholderMap(){
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080" fill="#262e3c"/><text x="960" y="500" fill="#8fa0b8" font-family="Arial" font-size="42" text-anchor="middle">' + (mapCfg ? mapCfg.name : 'Карта') + ' — заглушка</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function markerMatchesContext(m){ if (!mapCfg) return false; if (m.map_id && m.map_id !== mapCfg.id) return false; if (m.layer && m.layer !== currentLayer) return false; if (!m.map_id && mapCfg.id !== 'customs') return false; return true; }
+  function typeVisible(m){ const chk = els.filterPanel.querySelector('[data-type-id="' + m.type + '"] input'); return chk ? chk.checked : true; }
+  function markerShouldShow(m){ const q = els.search.value.toLowerCase().trim(); const matchesSearch = q === '' || (m.title && m.title.toLowerCase().includes(q)) || (m.note && m.note.toLowerCase().includes(q)); return typeVisible(m) && matchesSearch; }
+
+  function syncMarkers(){
+    if (roomMode) return;
+    const wanted = new Map(); markers.filter(markerMatchesContext).forEach(m => wanted.set(String(m.id), m));
+    markerEls.forEach(({el}, id) => { if (!wanted.has(id)){ el.remove(); markerEls.delete(id); } });
+    wanted.forEach((m, id) => {
+      if (markerEls.has(id)){ markerEls.get(id).m = m; return; }
+      const el = document.createElement('img'); el.className = 'marker'; el.draggable = false; el.src = iconForMarker(m);
+      el.onerror = () => { el.onerror = null; el.src = FALLBACK_ICON; };
+      el.title = ''; el.dataset.id = m.id; el.style.display = markerShouldShow(m) ? '' : 'none';
+      els.markersLayer.appendChild(el); markerEls.set(id, {m, el});
+      el.addEventListener('click', e => { e.stopPropagation(); openCard(m, el); });
+      el.addEventListener('pointerdown', (e) => {
+        if (!isEdit) return; e.stopPropagation(); e.preventDefault();
+        const b = baseRect(); const startX = e.clientX, startY = e.clientY; const origX = m.x, origY = m.y;
+        el.classList.add('dragging'); try { el.setPointerCapture(e.pointerId); } catch(_){}
+        function onMove(ev){ const dx = ev.clientX - startX, dy = ev.clientY - startY; m.x = Math.min(1, Math.max(0, origX + dx / (b.width * zoom))); m.y = Math.min(1, Math.max(0, origY + dy / (b.height * zoom))); const size = markerScreenSize(); const sx = b.left + panX + m.x * b.width * zoom; const sy = b.top + panY + m.y * b.height * zoom; el.style.transform = 'translate3d(' + (sx - size/2) + 'px,' + (sy - size/2) + 'px,0)'; }
+        function onUp(ev){ el.classList.remove('dragging'); el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); try { el.releasePointerCapture(ev.pointerId); } catch(_){} saveState(); }
+        el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp);
+      });
+    });
+    updateMarkersLayout();
+  }
+
+  function applyFilter(){ if (roomMode) return; markers.filter(markerMatchesContext).forEach(m => { const rec = markerEls.get(String(m.id)); if (rec) rec.el.style.display = markerShouldShow(m) ? '' : 'none'; }); }
+  els.search.addEventListener('input', applyFilter);
+
+  function renderTypes(){
+    const groups = {}; types.forEach(t => { if (!groups[t.category]) groups[t.category] = []; groups[t.category].push(t); });
+    const order = ['quests_keys','spawns_enemies','loot_containers','exits_transitions','custom'];
+    const names = { quests_keys:'Квесты и ключи', spawns_enemies:'Спавны и враги', loot_containers:'Контейнеры и лут', exits_transitions:'Выходы и переходы', custom:'Пользовательские' };
+    els.filterCategories.innerHTML = '';
+    order.forEach(catId => {
+      const group = groups[catId]; if (!group || !group.length) return;
+      const catWrap = document.createElement('div'); catWrap.className = 'filter-category';
+      const catLabel = document.createElement('h4'); catLabel.textContent = names[catId] || catId; catWrap.appendChild(catLabel);
+      const controls = document.createElement('div'); controls.className = 'filter-category-controls';
+      const selAll = document.createElement('button'); selAll.textContent = 'Все'; selAll.onclick = () => { $$('#filterPanel [data-cat="' + catId + '"] input').forEach(chk => chk.checked = true); applyFilter(); };
+      const desAll = document.createElement('button'); desAll.textContent = 'Снять'; desAll.onclick = () => { $$('#filterPanel [data-cat="' + catId + '"] input').forEach(chk => chk.checked = false); applyFilter(); };
+      controls.appendChild(selAll); controls.appendChild(desAll); catWrap.appendChild(controls);
+      group.forEach(t => {
+        const item = document.createElement('label'); item.className = 'filter-item'; item.dataset.cat = catId; item.dataset.typeId = t.id;
+        if (t.id === activeTypeId) item.classList.add('active-type');
+        const chk = document.createElement('input'); chk.type = 'checkbox'; chk.checked = true; chk.dataset.typeId = t.id; chk.addEventListener('change', applyFilter);
+        const icon = iconImg(t.icon, 16); const span = document.createElement('span'); span.textContent = t.label;
+        item.addEventListener('click', e => { if (e.target === chk) return; activeTypeId = t.id; $$('.filter-item').forEach(i => i.classList.remove('active-type')); item.classList.add('active-type'); });
+        item.appendChild(chk); item.appendChild(icon); item.appendChild(span); catWrap.appendChild(item);
+      });
+      els.filterCategories.appendChild(catWrap);
+    });
+  }
+
+  function renderRoomTypes(){
+    els.filterCategories.innerHTML = '';
+    const catWrap = document.createElement('div'); catWrap.className = 'filter-category';
+    const catLabel = document.createElement('h4'); catLabel.textContent = 'Метки комнаты (только клавиатура)'; catWrap.appendChild(catLabel);
+    const mk = (label) => { const item = document.createElement('label'); item.className = 'filter-item'; const span = document.createElement('span'); span.textContent = label; item.appendChild(span); catWrap.appendChild(item); };
+    mk('Я/Z — метка «Я»');
+    mk('П/G — метка «Противник»');
+    mk('Delete — удалить метку под курсором');
+    mk("Э/' — удалить все метки");
+    els.filterCategories.appendChild(catWrap);
+  }
+
+  function typeLabelFor(m){ const t = types.find(x => x.id === m.type); return t ? t.label : 'Метка'; }
+  function isDefaultTitle(m){ const t = (m.title || '').trim().toLowerCase(); return t === '' || t === 'новая точка'; }
+  function isDefaultNote(m){ const n = (m.note || '').trim().toLowerCase(); return n === '' || n === 'заметка' || n === 'заметка...'; }
+
+  function positionCardNearMarker(markerEl){
+    const card = els.card; card.style.display = 'block';
+    const cw = card.offsetWidth || 320, ch = card.offsetHeight || 200, pad = 12;
+    let x, y;
+    if (markerEl){ const r = markerEl.getBoundingClientRect(); x = r.right + 12; y = r.top - 8; if (x + cw > window.innerWidth - pad) x = r.left - cw - 12; if (x < pad) x = (window.innerWidth - cw) / 2; }
+    else { x = (window.innerWidth - cw) / 2; y = (window.innerHeight - ch) / 2; }
+    if (y < pad) y = pad; if (y + ch > window.innerHeight - pad) y = window.innerHeight - ch - pad;
+    if (x < pad) x = pad; if (x + cw > window.innerWidth - pad) x = window.innerWidth - cw - pad;
+    card.style.left = x + 'px'; card.style.top = y + 'px';
+  }
+
+  function openCard(m, markerEl){ if (!isEdit){ showTipNearEl(m, markerEl || null); return; } openFullCard(m, markerEl); }
+
+  function openFullCard(m, markerEl){
+    if (!isEdit){ showTipNearEl(m, markerEl || null); return; }
+    let pendingPhoto = m.photo || ''; let pendingPhotoFile = m.photoFile || '';
+    els.cardTitle.innerHTML = ''; const titleInput = document.createElement('input'); titleInput.type = 'text'; titleInput.value = m.title || 'Новая точка'; titleInput.style.width = '100%'; titleInput.style.padding = '6px'; titleInput.style.marginBottom = '8px'; els.cardTitle.appendChild(titleInput);
+    els.cardNote.innerHTML = ''; const noteInput = document.createElement('textarea'); noteInput.value = m.note || ''; noteInput.style.width = '100%'; noteInput.style.height = '80px'; noteInput.style.padding = '6px'; els.cardNote.appendChild(noteInput);
+    els.cardPhotoWrap.innerHTML = '';
+    const photoBlock = document.createElement('div'); photoBlock.style.marginTop = '8px';
+    const photoPreview = document.createElement('img'); photoPreview.className = 'photo-preview'; photoPreview.style.display = pendingPhoto ? 'block' : 'none'; if (pendingPhoto) photoPreview.src = pendingPhoto; photoPreview.addEventListener('click', () => { if (pendingPhoto) openLightbox(pendingPhoto); }); photoBlock.appendChild(photoPreview);
+    const photoActions = document.createElement('div'); photoActions.className = 'photo-actions';
+    const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = 'image/*'; fileInput.style.display = 'none';
+    const addPhotoBtn = document.createElement('button'); addPhotoBtn.textContent = pendingPhoto ? 'Заменить фото' : 'Добавить фото'; addPhotoBtn.style.background = '#4facfe'; addPhotoBtn.style.color = '#fff';
+    const removePhotoBtn = document.createElement('button'); removePhotoBtn.textContent = 'Удалить фото'; removePhotoBtn.style.background = '#d9534f'; removePhotoBtn.style.color = '#fff'; removePhotoBtn.style.display = pendingPhoto ? 'inline-block' : 'none';
+    addPhotoBtn.onclick = () => fileInput.click();
+    fileInput.onchange = async e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      if (photosDirHandle && window.FileSystemFileHandle){
+        try { const ext = (f.name.split('.').pop() || 'jpg').toLowerCase(); const fileName = 'photo_' + Date.now() + '.' + ext; const fh = await photosDirHandle.getFileHandle(fileName, {create:true}); const w = await fh.createWritable(); await w.write(f); await w.close(); pendingPhotoFile = fileName; pendingPhoto = await new Promise(res => { const r = new FileReader(); r.onload = ev => res(ev.target.result); r.readAsDataURL(f); }); photoPreview.src = pendingPhoto; photoPreview.style.display = 'block'; addPhotoBtn.textContent = 'Заменить фото'; removePhotoBtn.style.display = 'inline-block'; return; } catch(err){}
+      }
+      const reader = new FileReader(); reader.onload = async ev => { pendingPhoto = await compressImageDataUrl(ev.target.result, 1000, 0.8); pendingPhotoFile = ''; photoPreview.src = pendingPhoto; photoPreview.style.display = 'block'; addPhotoBtn.textContent = 'Заменить фото'; removePhotoBtn.style.display = 'inline-block'; }; reader.readAsDataURL(f);
+    };
+    removePhotoBtn.onclick = () => { pendingPhoto = ''; pendingPhotoFile = ''; photoPreview.src = ''; photoPreview.style.display = 'none'; addPhotoBtn.textContent = 'Добавить фото'; removePhotoBtn.style.display = 'none'; fileInput.value = ''; };
+    photoActions.appendChild(addPhotoBtn); photoActions.appendChild(removePhotoBtn); photoActions.appendChild(fileInput); photoBlock.appendChild(photoActions); els.cardPhotoWrap.appendChild(photoBlock);
+    const saveBtn = document.createElement('button'); saveBtn.textContent = 'Сохранить изменения'; saveBtn.style.marginTop = '10px'; saveBtn.onclick = function(){ m.title = titleInput.value.trim() || 'Новая точка'; m.note = noteInput.value; m.photo = pendingPhoto; m.photoFile = pendingPhotoFile; m.icon = iconForMarker(m); saveState(); applyFilter(); els.card.style.display = 'none'; };
+    els.cardPhotoWrap.appendChild(saveBtn);
+    const delBtn = document.createElement('button'); delBtn.textContent = 'Удалить метку'; delBtn.style.marginTop = '8px'; delBtn.style.backgroundColor = '#d9534f'; delBtn.style.color = 'white'; delBtn.onclick = function(e){ e.stopPropagation(); if (confirm('Удалить эту метку?')){ markers = markers.filter(marker => String(marker.id) !== String(m.id)); saveState(); syncMarkers(); els.card.style.display = 'none'; } };
+    els.cardPhotoWrap.appendChild(delBtn);
+    positionCardNearMarker(markerEl);
+  }
+  els.closeCard.onclick = () => { els.card.style.display = 'none'; };
+
+  function setEditMode(on){
+    isEdit = !!on; els.toggleEdit.textContent = isEdit ? 'Просмотр' : 'Редактировать';
+    if (isEdit){ els.mapWrap.classList.add('edit-mode'); enableAdd(); }
+    else { els.mapWrap.classList.remove('edit-mode'); els.mapWrap.onclick = null; }
+  }
+  els.toggleEdit.onclick = () => setEditMode(!isEdit);
+
+  function clientToMapXY(clientX, clientY){
+    const b = baseRect();
+    const wr2 = els.mapWrap.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (clientX - wr2.left - (b.left + panX)) / (b.width * zoom))),
+      y: Math.min(1, Math.max(0, (clientY - wr2.top - (b.top + panY)) / (b.height * zoom)))
+    };
+  }
+
+  function addRoomMarkerAt(clientX, clientY, mtype){
+    if (!roomMode || !ws || ws.readyState !== 1) return;
+    const {x, y} = clientToMapXY(clientX, clientY);
+    ws.send(JSON.stringify({ type:'add_marker', mtype, x, y, title: mtype === 'enemy' ? 'Противник' : 'Я' }));
+  }
+
+  function enableAdd(){
+    els.mapWrap.onclick = function(e){
+      if (movedDuringPan) return;
+      if (e.target.closest('.marker')) return;
+      if (e.target.closest('.room-marker')) return;
+      if (e.target.closest('button')) return;
+
+      // в комнате клик по карте метки не ставит — только клавиши
+      if (roomMode) return;
+
+      const {x, y} = clientToMapXY(e.clientX, e.clientY);
+      let chosenTypeId = activeTypeId;
+      if (!chosenTypeId){ const checked = $$('#filterPanel input[type="checkbox"]:checked'); for (const chk of checked){ if (chk.dataset.typeId){ chosenTypeId = chk.dataset.typeId; break; } } }
+      if (!chosenTypeId && types.length) chosenTypeId = types[0].id;
+      const chosenType = types.find(t => t.id === chosenTypeId);
+      if (!chosenType) return;
+      let id = 'm' + Date.now(); let k = 1; while (markers.some(mm => String(mm.id) === id)){ id = 'm' + Date.now() + '_' + (k++); }
+      const m = { id, map_id: mapCfg.id, layer: currentLayer, x, y, type: chosenTypeId, icon: chosenType.icon, title: 'Новая точка', note: 'Заметка...', photo: '', photoFile: '' };
+      markers.push(m); saveState(); syncMarkers(); applyFilter();
+    };
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!roomMode) return;
+
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || (e.target && e.target.isContentEditable)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const key = e.key;
+    const code = e.code;
+
+    if (key === 'Delete' || key === 'Backspace'){
+      if (hoverRoomMarkerId){
+        const m = roomMarkers.get(hoverRoomMarkerId);
+        if (m){
+          e.preventDefault();
+          if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'remove_marker', id: m.id }));
+        }
+      }
+      return;
+    }
+
+    if (key === 'э' || key === 'Э' || code === 'Quote'){
+      e.preventDefault();
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'clear_markers' }));
+      return;
+    }
+
+    const isSelf = (key === 'я' || key === 'Я' || code === 'KeyZ');
+    const isEnemy = (key === 'п' || key === 'П' || code === 'KeyG');
+
+    if (!isSelf && !isEnemy) return;
+    if (!lastMapClient.valid) return;
+    e.preventDefault();
+    addRoomMarkerAt(lastMapClient.x, lastMapClient.y, isSelf ? 'self' : 'enemy');
+  });
+
+  els.addTypeBtn.onclick = () => {
+    els.typesList.innerHTML = '';
+    types.forEach(t => {
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 0;';
+      const img = iconImg(t.icon, 20); const span = document.createElement('span'); span.textContent = t.label;
+      const del = document.createElement('button'); del.textContent = '×'; del.onclick = () => { if (t.category === 'custom'){ types = types.filter(x => x.id !== t.id); if (activeTypeId === t.id) activeTypeId = null; saveState(); els.addTypeBtn.click(); renderTypes(); } };
+      row.appendChild(img); row.appendChild(span); row.appendChild(del); els.typesList.appendChild(row);
+    });
+    els.typesOverlay.style.display = 'flex';
+  };
+  els.addTypeSave.onclick = () => {
+    const label = els.newTypeLabel.value.trim(); if (!label) return;
+    const file = els.newTypeIcon.files[0];
+    const finish = (icon) => { const id = 'custom_' + Date.now(); types.push({id, label, category:'custom', icon}); els.newTypeLabel.value = ''; els.newTypeIcon.value = ''; saveState(); els.addTypeBtn.click(); renderTypes(); applyFilter(); };
+    if (file){ const r = new FileReader(); r.onload = ev => finish(ev.target.result); r.readAsDataURL(file); } else finish(FALLBACK_ICON);
+  };
+  els.closeTypes.onclick = () => { els.typesOverlay.style.display = 'none'; renderTypes(); applyFilter(); };
+
+  MAPS.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.name;
+    els.mapSelect.appendChild(opt);
+  });
+
+  els.mapSelect.onchange = () => {
+    const id = els.mapSelect.value;
+    const m = MAPS.find(x => x.id === id);
+    if (!m) return;
+    setMap(m);
+    if (roomMode && ws && ws.readyState === 1){
+      ws.send(JSON.stringify({ type:'set_map', mapId: id }));
+      ws.send(JSON.stringify({ type:'clear_markers' }));
+    }
+    clearRoomMarkersLocal();
+  };
+
+  setMap(MAPS.find(m => m.id === 'customs'));
+  renderTypes();
+  loadState();
+  applyTransform();
+
+  (async () => { try { const handle = await idbGet('photosDir'); if (handle){ photosDirHandle = handle; resolvePhotoFiles(); } } catch(e){} })();
+})();
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.warn);
+  });
+}
+</script>
+</body>
+</html>

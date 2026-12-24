@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта Таркова</title>
+<style>
+:root{--bg:#1a1f2b;--panel:#262e3c;--text:#e6e9ed;--accent:#4facfe;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body,html,#app{height:100%;overflow:hidden;font-family:Arial,sans-serif;background:#111;color:var(--text);}
+#app{display:flex;flex-direction:column;}
+header{display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--panel);flex-wrap:wrap;}
+#search{flex:1;min-width:140px;padding:6px 10px;border:none;border-radius:6px;}
+button{padding:6px 12px;border:none;border-radius:6px;cursor:pointer;}
+#toolbar{display:flex;gap:6px;align-items:center;}
+#mapWrap{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;background:#222;}
+#mapImg{display:block;width:100%;height:100%;object-fit:contain;margin:0;padding:0;border:none;}
+.marker{position:absolute;width:28px;height:28px;transform:translate(-50%,-50%);cursor:grab;z-index:10;}
+.marker.dragging{cursor:grabbing;filter:brightness(1.2);}
+.card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-width:360px;max-height:80vh;background:#fff;color:#111;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);padding:12px;z-index:100;display:none;overflow:auto;}
+.card.active{display:block;}
+.card h3{margin:0 0 6px;font-size:16px;}
+.card p{margin:0 0 8px;line-height:1.4;}
+.card img{max-width:100%;border-radius:6px;margin:6px 0;}
+.close{position:absolute;top:8px;right:10px;background:none;border:none;font-size:18px;cursor:pointer;}
+footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;}
+@media(max-width:768px){.card{width:90%;height:60vh;}}
+
+/* Панель фильтров */
+.filter-panel{position:fixed;top:0;right:-310px;width:300px;height:100vh;background:#1a1f2b;border-left:2px solid var(--accent);display:flex;flex-direction:column;transition:right .3s ease;z-index:1000;overflow-y:auto;}
+.filter-panel.open{right:0;}
+.filter-header{padding:12px;background:var(--panel);display:flex;justify-content:space-between;align-items:center;font-weight:bold;}
+.close-btn{background:none;border:none;color:#fff;font-size:18px;cursor:pointer;}
+.filter-actions{padding:8px 12px;display:flex;gap:8px;}
+.filter-actions button{padding:4px 8px;font-size:12px;}
+.filter-category{margin-bottom:16px;}
+.filter-category h4{margin:0 0 8px 0;padding:8px 12px;background:#262e3c;font-size:14px;}
+.filter-category-controls{display:flex;gap:8px;padding:4px 12px;margin-bottom:4px;}
+.filter-category-controls button{padding:2px 6px;font-size:11px;}
+.filter-item{display:flex;align-items:center;gap:6px;padding:4px 12px;cursor:pointer;}
+.filter-item input[type="checkbox"]{transform:scale(.9);}
+.filter-item.active-type{background:rgba(79,172,254,.25);outline:1px solid var(--accent);}
+.open-filter-btn{position:fixed;top:50%;right:0;transform:translateY(-50%);background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:4px 0 0 4px;cursor:pointer;z-index:999;}
+
+/* Панель слоёв (этажей) */
+.floor-panel{position:fixed;top:50%;left:12px;transform:translateY(-50%);display:none;flex-direction:column;gap:6px;z-index:998;background:rgba(26,31,43,.92);border:1px solid var(--accent);border-radius:8px;padding:8px;}
+.floor-panel.show{display:flex;}
+.floor-btn{min-width:42px;padding:6px 10px;background:#262e3c;color:var(--text);border:1px solid #3a4557;border-radius:6px;font-weight:bold;cursor:pointer;}
+.floor-btn.active{background:var(--accent);color:#0b1018;border-color:var(--accent);}
+
+/* Фото в карточке */
+.photo-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;}
+.photo-actions button{padding:6px 10px;font-size:13px;border-radius:4px;border:none;cursor:pointer;}
+.photo-preview{margin:6px 0;max-height:180px;object-fit:contain;display:block;border-radius:6px;border:1px solid #ddd;cursor:zoom-in;}
+
+/* Полноэкранный просмотр фото (лайтбокс) */
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;z-index:2000;padding:24px;cursor:zoom-out;}
+.lightbox.open{display:flex;}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 0 32px rgba(0,0,0,.8);cursor:default;}
+.lightbox-close{position:fixed;top:14px;right:18px;background:rgba(255,255,255,.12);color:#fff;border:none;font-size:26px;line-height:1;width:40px;height:40px;border-radius:50%;cursor:pointer;z-index:2001;}
+.lightbox-close:hover{background:rgba(255,255,255,.25);}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <select id="mapSelect"></select>
+  <input type="text" id="search" placeholder="Поиск по названию/заметке...">
+  <button id="toggleEdit">Редактировать</button>
+  <div id="toolbar">
+    <button id="saveBtn">Сохранить</button>
+    <button id="loadBtn">Загрузить</button>
+    <button id="addTypeBtn">Типы меток</button>
+  </div>
+</header>
+<div id="types"></div>
+<div id="mapWrap"><img id="mapImg" src="" alt="Карта"></div>
+<footer>Карта Таркова — прототип | Режим просмотра / редактирования</footer>
+
+<!-- Карточка метки -->
+<div class="card" id="card"><button class="close" id="closeCard">×</button><h3 id="cardTitle"></h3><p id="cardNote"></p><div id="cardPhotoWrap"></div></div>
+
+<!-- Полноэкранный просмотр фото -->
+<div class="lightbox" id="lightbox">
+  <button class="lightbox-close" id="lightboxClose">×</button>
+  <img id="lightboxImg" src="" alt="Фото">
+</div>
+
+<!-- Диалог пароля -->
+<div id="authOverlay" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:200;">
+  <div style="background:#222;padding:24px;border-radius:12px;min-width:300px;">
+    <h3>Вход в режим редактирования</h3>
+    <input type="password" id="pwd" placeholder="Пароль" style="width:100%;padding:8px;margin:8px 0;">
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button id="cancelAuth">Отмена</button><button id="enterAuth">Войти</button>
+    </div>
+  </div>
+</div>
+
+<!-- Диалог типов меток -->
+<div id="typesOverlay" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:200;">
+  <div style="background:#222;padding:20px;border-radius:12px;max-width:500px;width:90%;">
+    <h3>Типы меток</h3>
+    <div id="typesList"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;">
+      <input type="text" id="newTypeLabel" placeholder="Название типа">
+      <input type="file" id="newTypeIcon" accept="image/*">
+      <button id="addTypeSave">Добавить</button>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+      <button id="closeTypes">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- Боковая панель фильтров -->
+<div id="filterPanel" class="filter-panel">
+  <div class="filter-header">
+    <span>Фильтры меток</span>
+    <button id="closeFilterPanel" class="close-btn">×</button>
+  </div>
+  <div class="filter-actions">
+    <button id="selectAllBtn">Выделить всё</button>
+    <button id="deselectAllBtn">Снять всё</button>
+  </div>
+  <div id="filterCategories"></div>
+</div>
+<button id="openFilterPanel" class="open-filter-btn">Фильтры</button>
+
+<!-- Панель слоёв/этажей -->
+<div id="floorPanel" class="floor-panel"></div>
+</div>
+
+<script>
+(() => {
+  const PASSWORD = "77";
+  let isEdit = false;
+  let mapCfg = null;
+  let currentLayer = null;
+  let markers = [];
+  let activeTypeId = null;
+
+  // --- Описание карт и их слоёв ---
+  const MAPS = [
+    {id:'customs',    name:'Таможня',        layers:[{key:'main', label:'', image:'tamoga_map.png'}]},
+    {id:'bereg',      name:'Берег',          layers:[{key:'main', label:'', image:'bereg.png'}]},
+    {id:'epicentr',   name:'Эпицентр',       layers:[{key:'main', label:'', image:'epicentr.png'}]},
+    {id:'forest',     name:'Лес',            layers:[{key:'main', label:'', image:'forest.png'}]},
+    {id:'labirint',   name:'Лабиринт',       layers:[{key:'main', label:'', image:'labirint.png'}]},
+    {id:'laboratory', name:'Лаборатория',    layers:[
+        {key:'1',  label:'1',  image:'laboratory.png'},
+        {key:'-1', label:'-1', image:'laboratory-1.png'},
+        {key:'2',  label:'2',  image:'laboratory2.png'}
+    ]},
+    {id:'ledokol',    name:'Ледокол',        layers:[{key:'main', label:'', image:'ledokol.png'}]},
+    {id:'lighthouse', name:'Маяк',           layers:[{key:'main', label:'', image:'lighthouse.png'}]},
+    {id:'razvazka',   name:'Развязка',       layers:[
+        {key:'O', label:'О', image:'razvazka.png'},
+        {key:'P', label:'P', image:'razvazkaparking.png'},
+        {key:'1', label:'1', image:'razvazka1st.png'},
+        {key:'2', label:'2', image:'razvazka2.png'}
+    ]},
+    {id:'rezerv',     name:'Резерв',         layers:[{key:'main', label:'', image:'rezerv.png'}]},
+    {id:'terminal',   name:'Терминал',       layers:[{key:'main', label:'', image:'terminal.png'}]},
+    {id:'ulicy',      name:'Улицы Таркова',  layers:[{key:'main', label:'', image:'uluci.png'}]},
+    {id:'zavod',      name:'Завод',          layers:[
+        {key:'1',  label:'1',  image:'zavod1.png'},
+        {key:'2',  label:'2',  image:'zavod2.png'},
+        {key:'3',  label:'3',  image:'zavod3.png'},
+        {key:'-1', label:'-1', image:'zavod-1.png'}
+    ]}
+  ];
+
+  function svgIcon(text, bg){
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">' +
+      '<rect width="32" height="32" rx="6" fill="' + bg + '"/>' +
+      '<text x="16" y="22" font-family="Arial" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">' + text + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  let types = [
+    {id:'quest_point',label:'Квестовая точка',category:'quests_keys',icon:svgIcon('Q','#ff9800')},
+    {id:'locked_door',label:'Запертые двери',category:'quests_keys',icon:svgIcon('Д','#d32f2f')},
+    {id:'switch',label:'Рубильник/кнопка',category:'quests_keys',icon:svgIcon('⚡','#f4b400')},
+    {id:'key_spawn',label:'Спавн ключей',category:'quests_keys',icon:svgIcon('K','#673ab7')},
+    {id:'pmc_spawn',label:'Спавн ЧВК',category:'spawns_enemies',icon:svgIcon('Ч','#2196f3')},
+    {id:'scav_spawn',label:'Спавн диких',category:'spawns_enemies',icon:svgIcon('Д','#4caf50')},
+    {id:'sniper_scav',label:'Снайпер-дикий',category:'spawns_enemies',icon:svgIcon('С','#9c27b0')},
+    {id:'boss',label:'Босс',category:'spawns_enemies',icon:svgIcon('Б','#f44336')},
+    {id:'cultist',label:'Сектанты',category:'spawns_enemies',icon:svgIcon('Се','#795548')},
+    {id:'mounted_weapon',label:'Станковое оружие',category:'spawns_enemies',icon:svgIcon('О','#607d8b')},
+    {id:'stash',label:'Тайник',category:'loot_containers',icon:svgIcon('Т','#009688')},
+    {id:'weapon_box',label:'Оружейный ящик',category:'loot_containers',icon:svgIcon('О','#795548')},
+    {id:'ammo_box',label:'Патронный ящик',category:'loot_containers',icon:svgIcon('П','#607d8b')},
+    {id:'medbag',label:'Медсумка',category:'loot_containers',icon:svgIcon('М','#c2185b')},
+    {id:'medkit',label:'Медукладка',category:'loot_containers',icon:svgIcon('У','#e91e63')},
+    {id:'safe',label:'Сейф',category:'loot_containers',icon:svgIcon('С','#673ab7')},
+    {id:'pc_case',label:'Системный блок',category:'loot_containers',icon:svgIcon('ПК','#3f51b5')},
+    {id:'filing_cabinet',label:'Картотека',category:'loot_containers',icon:svgIcon('К','#795548')},
+    {id:'jacket',label:'Куртка',category:'loot_containers',icon:svgIcon('Кр','#ff9800')},
+    {id:'grenade_box',label:'Гранатный ящик',category:'loot_containers',icon:svgIcon('Г','#f44336')},
+    {id:'tool_box',label:'Ящик с инструментами',category:'loot_containers',icon:svgIcon('И','#607d8b')},
+    {id:'scav_corpse',label:'Труп Дикого',category:'loot_containers',icon:svgIcon('Т','#9e9e9e')},
+    {id:'cash_register',label:'Касса',category:'loot_containers',icon:svgIcon('Кс','#ffeb3b')},
+    {id:'sports_bag',label:'Спортивная сумка',category:'loot_containers',icon:svgIcon('Сб','#4caf50')},
+    {id:'wooden_box',label:'Деревянный ящик',category:'loot_containers',icon:svgIcon('Д','#8d6e63')},
+    {id:'box',label:'Ящик',category:'loot_containers',icon:svgIcon('Я','#795548')},
+    {id:'valuables',label:'Ценности',category:'loot_containers',icon:svgIcon('Ц','#c9a227')},
+    {id:'figurine',label:'Фигурки',category:'loot_containers',icon:svgIcon('Ф','#d84315')},
+    {id:'exit_pmc',label:'Выход ЧВК',category:'exits_transitions',icon:svgIcon('В','#2196f3')},
+    {id:'exit_scav',label:'Выход Диких',category:'exits_transitions',icon:svgIcon('Вд','#4caf50')},
+    {id:'transition',label:'Переход',category:'exits_transitions',icon:svgIcon('П','#ff9800')}
+  ];
+
+  let dragTarget = null;
+
+  const els = {
+    mapSelect: document.getElementById('mapSelect'),
+    search: document.getElementById('search'),
+    toggleEdit: document.getElementById('toggleEdit'),
+    saveBtn: document.getElementById('saveBtn'),
+    loadBtn: document.getElementById('loadBtn'),
+    addTypeBtn: document.getElementById('addTypeBtn'),
+    typesDiv: document.getElementById('types'),
+    mapWrap: document.getElementById('mapWrap'),
+    mapImg: document.getElementById('mapImg'),
+    card: document.getElementById('card'),
+    closeCard: document.getElementById('closeCard'),
+    cardTitle: document.getElementById('cardTitle'),
+    cardNote: document.getElementById('cardNote'),
+    cardPhotoWrap: document.getElementById('cardPhotoWrap'),
+    authOverlay: document.getElementById('authOverlay'),
+    pwd: document.getElementById('pwd'),
+    enterAuth: document.getElementById('enterAuth'),
+    cancelAuth: document.getElementById('cancelAuth'),
+    typesOverlay: document.getElementById('typesOverlay'),
+    typesList: document.getElementById('typesList'),
+    newTypeLabel: document.getElementById('newTypeLabel'),
+    newTypeIcon: document.getElementById('newTypeIcon'),
+    addTypeSave: document.getElementById('addTypeSave'),
+    closeTypes: document.getElementById('closeTypes'),
+    filterPanel: document.getElementById('filterPanel'),
+    filterCategories: document.getElementById('filterCategories'),
+    floorPanel: document.getElementById('floorPanel'),
+    lightbox: document.getElementById('lightbox'),
+    lightboxImg: document.getElementById('lightboxImg'),
+    lightboxClose: document.getElementById('lightboxClose')
+  };
+
+  function $(q){ return document.querySelector(q); }
+  function $$(q){ return document.querySelectorAll(q); }
+
+  // --- Лайтбокс (полноэкранный просмотр фото) ---
+  function openLightbox(src){
+    if (!src) return;
+    els.lightboxImg.src = src;
+    els.lightbox.classList.add('open');
+  }
+  function closeLightbox(){
+    els.lightbox.classList.remove('open');
+    els.lightboxImg.src = '';
+  }
+  els.lightboxClose.onclick = (e) => { e.stopPropagation(); closeLightbox(); };
+  els.lightbox.onclick = (e) => {
+    // клик по фону закрывает, клик по изображению — нет
+    if (e.target === els.lightbox) closeLightbox();
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && els.lightbox.classList.contains('open')) closeLightbox();
+  });
+
+  // --- Панель фильтров ---
+  document.getElementById('openFilterPanel').onclick = () => els.filterPanel.classList.add('open');
+  document.getElementById('closeFilterPanel').onclick = () => els.filterPanel.classList.remove('open');
+  document.getElementById('selectAllBtn').onclick = () => {
+    $$('#filterPanel input[type="checkbox"]').forEach(chk => chk.checked = true);
+    applyFilter();
+  };
+  document.getElementById('deselectAllBtn').onclick = () => {
+    $$('#filterPanel input[type="checkbox"]').forEach(chk => chk.checked = false);
+    applyFilter();
+  };
+
+  // --- Загрузка/сохранение ---
+  function saveState(){
+    localStorage.setItem('tarkovMapData', JSON.stringify({
+      markers, types,
+      mapId: mapCfg ? mapCfg.id : 'customs',
+      layer: currentLayer
+    }));
+  }
+  function loadState(){
+    try {
+      const raw = localStorage.getItem('tarkovMapData');
+      if (raw){
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.markers)) markers = d.markers;
+        if (Array.isArray(d.types) && d.types.length > 0 && typeof d.types[0] === 'object' && 'id' in d.types[0]){
+          types = d.types;
+        }
+        if (d.mapId){
+          const m = MAPS.find(x => x.id === d.mapId);
+          if (m){
+            els.mapSelect.value = m.id;
+            mapCfg = m;
+            currentLayer = (d.layer && m.layers.some(l => l.key === d.layer)) ? d.layer : m.layers[0].key;
+            updateMapImage();
+            renderFloorPanel();
+          }
+        }
+      }
+    } catch(e){}
+    renderTypes();
+    renderMarkers();
+    applyFilter();
+  }
+  els.saveBtn.onclick = () => {
+    saveState();
+    download('data.json', JSON.stringify({
+      maps: MAPS.map(m => ({id:m.id, name:m.name, layers:m.layers})),
+      markers, types
+    }, null, 2), 'application/json');
+    alert('Данные сохранены локально и выгружены в data.json');
+  };
+  els.loadBtn.onclick = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = ev => {
+        try {
+          const d = JSON.parse(ev.target.result);
+          if (Array.isArray(d.markers)) markers = d.markers;
+          if (Array.isArray(d.types) && d.types.length > 0 && typeof d.types[0] === 'object' && 'id' in d.types[0]){
+            types = d.types;
+          }
+          renderTypes();
+          renderMarkers();
+          applyFilter();
+          alert('Файл загружен');
+        } catch(err){
+          alert('Ошибка чтения JSON');
+        }
+      };
+      r.readAsText(f);
+    };
+    input.click();
+  };
+  function download(name, content, mime){
+    const blob = new Blob([content], {type: mime || 'text/plain'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+  }
+
+  // --- Карта и слои ---
+  function getLayer(map, key){
+    return (map.layers.find(l => l.key === key) || map.layers[0]);
+  }
+  function updateMapImage(){
+    const layer = getLayer(mapCfg, currentLayer);
+    els.mapImg.src = layer.image;
+  }
+  function setMap(cfg, layerKey){
+    mapCfg = cfg;
+    currentLayer = layerKey || cfg.layers[0].key;
+    updateMapImage();
+    renderFloorPanel();
+    renderMarkers();
+    applyFilter();
+  }
+  function renderFloorPanel(){
+    els.floorPanel.innerHTML = '';
+    if (!mapCfg || mapCfg.layers.length <= 1){
+      els.floorPanel.classList.remove('show');
+      return;
+    }
+    mapCfg.layers.forEach(layer => {
+      const btn = document.createElement('button');
+      btn.className = 'floor-btn' + (layer.key === currentLayer ? ' active' : '');
+      btn.textContent = layer.label || layer.key;
+      btn.title = 'Слой: ' + (layer.label || layer.key);
+      btn.onclick = () => {
+        currentLayer = layer.key;
+        updateMapImage();
+        renderFloorPanel();
+        renderMarkers();
+        applyFilter();
+      };
+      els.floorPanel.appendChild(btn);
+    });
+    els.floorPanel.classList.add('show');
+  }
+
+  els.mapImg.onerror = () => {
+    els.mapImg.onerror = null;
+    els.mapImg.src = placeholderMap();
+  };
+  function placeholderMap(){
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">' +
+      '<rect width="1920" height="1080" fill="#262e3c"/>' +
+      '<g stroke="#3a4557" stroke-width="1">' +
+      Array.from({length:11},(_,i)=>'<line x1="'+(i*192)+'" y1="0" x2="'+(i*192)+'" y2="1080"/>').join('') +
+      Array.from({length:7},(_,i)=>'<line x1="0" y1="'+(i*180)+'" x2="1920" y2="'+(i*180)+'"/>').join('') +
+      '</g>' +
+      '<text x="960" y="500" fill="#8fa0b8" font-family="Arial" font-size="42" text-anchor="middle">' +
+        (mapCfg ? mapCfg.name : 'Карта') + ' — заглушка' +
+      '</text>' +
+      '<text x="960" y="560" fill="#8fa0b8" font-family="Arial" font-size="26" text-anchor="middle">' +
+        (mapCfg ? getLayer(mapCfg, currentLayer).image : '') +
+      '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function mapRect(){
+    const wr = els.mapWrap.getBoundingClientRect();
+    const ir = els.mapImg.getBoundingClientRect();
+    let left = ir.left - wr.left, top = ir.top - wr.top, width = ir.width, height = ir.height;
+    const nw = els.mapImg.naturalWidth, nh = els.mapImg.naturalHeight;
+    if (nw && nh && ir.width && ir.height){
+      const scale = Math.min(ir.width / nw, ir.height / nh);
+      width = nw * scale; height = nh * scale;
+      left += (ir.width - width) / 2;
+      top += (ir.height - height) / 2;
+    }
+    return {left, top, width, height};
+  }
+
+  function clearMarkersDOM(){
+    $$('.marker').forEach(m => m.remove());
+  }
+  function markerMatchesContext(m){
+    if (!mapCfg) return false;
+    if (m.map_id && m.map_id !== mapCfg.id) return false;
+    if (m.layer && m.layer !== currentLayer) return false;
+    if (!m.map_id && mapCfg.id !== 'customs') return false;
+    return true;
+  }
+  function renderMarkers(){
+    clearMarkersDOM();
+    markers.filter(markerMatchesContext).forEach(m => {
+      const t = types.find(x => x.id === m.type) || {icon: svgIcon('?', '#888')};
+      const el = document.createElement('img');
+      el.className = 'marker';
+      el.draggable = isEdit;
+      el.src = m.icon || t.icon;
+      el.title = m.title;
+      el.dataset.id = m.id;
+      placeMarker(el, m);
+      els.mapWrap.appendChild(el);
+      el.addEventListener('click', e => { e.stopPropagation(); openCard(m); });
+      el.addEventListener('dragstart', e => {
+        if (!isEdit){ e.preventDefault(); return; }
+        dragTarget = {marker: m, el};
+      });
+    });
+  }
+  els.mapWrap.addEventListener('dragover', e => { if (isEdit) e.preventDefault(); });
+  els.mapWrap.addEventListener('drop', e => {
+    if (!isEdit || !dragTarget) return;
+    e.preventDefault();
+    const rc = mapRect();
+    const x = (e.clientX - wr().left - rc.left) / rc.width;
+    const y = (e.clientY - wr().top - rc.top) / rc.height;
+    dragTarget.marker.x = Math.min(1, Math.max(0, x));
+    dragTarget.marker.y = Math.min(1, Math.max(0, y));
+    placeMarker(dragTarget.el, dragTarget.marker);
+    dragTarget = null;
+  });
+  function wr(){ return els.mapWrap.getBoundingClientRect(); }
+
+  function placeMarker(el, m){
+    const rc = mapRect();
+    el.style.left = (rc.left + m.x * rc.width) + 'px';
+    el.style.top = (rc.top + m.y * rc.height) + 'px';
+  }
+
+  // --- Поиск и фильтры ---
+  els.search.addEventListener('input', applyFilter);
+  function typeVisible(m){
+    const chk = els.filterPanel.querySelector('[data-type-id="' + m.type + '"] input');
+    return chk ? chk.checked : true;
+  }
+  function applyFilter(){
+    const q = els.search.value.toLowerCase().trim();
+    markers.filter(markerMatchesContext).forEach(m => {
+      const matchesSearch = q === '' ||
+        (m.title && m.title.toLowerCase().includes(q)) ||
+        (m.note && m.note.toLowerCase().includes(q));
+      const el = $('.marker[data-id="' + m.id + '"]');
+      if (el) el.style.display = (typeVisible(m) && matchesSearch) ? '' : 'none';
+    });
+  }
+
+  // --- Типы меток ---
+  function renderTypes(){
+    const groups = {};
+    types.forEach(t => {
+      if (!groups[t.category]) groups[t.category] = [];
+      groups[t.category].push(t);
+    });
+    const order = ['quests_keys', 'spawns_enemies', 'loot_containers', 'exits_transitions', 'custom'];
+    const names = {
+      quests_keys:'Квесты и ключи',
+      spawns_enemies:'Спавны и враги',
+      loot_containers:'Контейнеры и лут',
+      exits_transitions:'Выходы и переходы',
+      custom:'Пользовательские'
+    };
+    els.filterCategories.innerHTML = '';
+    order.forEach(catId => {
+      const group = groups[catId];
+      if (!group || !group.length) return;
+      const catWrap = document.createElement('div');
+      catWrap.className = 'filter-category';
+      const catLabel = document.createElement('h4');
+      catLabel.textContent = names[catId] || catId;
+      catWrap.appendChild(catLabel);
+
+      const controls = document.createElement('div');
+      controls.className = 'filter-category-controls';
+      const selAll = document.createElement('button');
+      selAll.textContent = 'Все';
+      selAll.onclick = () => {
+        $$('#filterPanel [data-cat="' + catId + '"] input').forEach(chk => chk.checked = true);
+        applyFilter();
+      };
+      const desAll = document.createElement('button');
+      desAll.textContent = 'Снять';
+      desAll.onclick = () => {
+        $$('#filterPanel [data-cat="' + catId + '"] input').forEach(chk => chk.checked = false);
+        applyFilter();
+      };
+      controls.appendChild(selAll);
+      controls.appendChild(desAll);
+      catWrap.appendChild(controls);
+
+      group.forEach(t => {
+        const item = document.createElement('label');
+        item.className = 'filter-item';
+        item.dataset.cat = catId;
+        item.dataset.typeId = t.id;
+        if (t.id === activeTypeId) item.classList.add('active-type');
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = true;
+        chk.dataset.typeId = t.id;
+        chk.addEventListener('change', applyFilter);
+        const icon = document.createElement('img');
+        icon.src = t.icon;
+        icon.width = 16; icon.height = 16;
+        const span = document.createElement('span');
+        span.textContent = t.label;
+        item.addEventListener('click', e => {
+          if (e.target === chk) return;
+          activeTypeId = t.id;
+          $$('.filter-item').forEach(i => i.classList.remove('active-type'));
+          item.classList.add('active-type');
+        });
+        item.appendChild(chk);
+        item.appendChild(icon);
+        item.appendChild(span);
+        catWrap.appendChild(item);
+      });
+      els.filterCategories.appendChild(catWrap);
+    });
+  }
+
+  // --- Карточка метки (с фото и полноэкранным просмотром) ---
+  function openCard(m){
+    let pendingPhoto = m.photo || '';
+
+    els.cardTitle.innerHTML = '';
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.value = m.title || 'Новая точка';
+    titleInput.placeholder = 'Название точки';
+    titleInput.style.width = '100%';
+    titleInput.style.padding = '6px';
+    titleInput.style.marginBottom = '8px';
+    titleInput.style.borderRadius = '4px';
+    titleInput.style.border = '1px solid #ccc';
+    els.cardTitle.appendChild(titleInput);
+
+    els.cardNote.innerHTML = '';
+    const noteInput = document.createElement('textarea');
+    noteInput.placeholder = 'Заметка...';
+    noteInput.value = m.note || '';
+    noteInput.style.width = '100%';
+    noteInput.style.height = '80px';
+    noteInput.style.padding = '6px';
+    noteInput.style.borderRadius = '4px';
+    noteInput.style.border = '1px solid #ccc';
+    noteInput.style.resize = 'vertical';
+    els.cardNote.appendChild(noteInput);
+
+    // --- Блок фото ---
+    els.cardPhotoWrap.innerHTML = '';
+
+    const photoBlock = document.createElement('div');
+    photoBlock.style.marginTop = '8px';
+
+    const photoLabel = document.createElement('div');
+    photoLabel.textContent = 'Фото:';
+    photoLabel.style.fontWeight = 'bold';
+    photoLabel.style.marginBottom = '4px';
+    photoBlock.appendChild(photoLabel);
+
+    const photoPreview = document.createElement('img');
+    photoPreview.className = 'photo-preview';
+    photoPreview.alt = 'Фото метки';
+    photoPreview.title = 'Нажмите, чтобы открыть на весь экран';
+    photoPreview.style.display = pendingPhoto ? 'block' : 'none';
+    if (pendingPhoto) photoPreview.src = pendingPhoto;
+    // Клик по превью — открыть фото в полном экране
+    photoPreview.addEventListener('click', () => {
+      if (pendingPhoto) openLightbox(pendingPhoto);
+    });
+    photoBlock.appendChild(photoPreview);
+
+    const photoActions = document.createElement('div');
+    photoActions.className = 'photo-actions';
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/*';
+    fileInput.style.display = 'none';
+
+    const addPhotoBtn = document.createElement('button');
+    addPhotoBtn.textContent = pendingPhoto ? 'Заменить фото' : 'Добавить фото';
+    addPhotoBtn.style.background = '#4facfe';
+    addPhotoBtn.style.color = '#fff';
+
+    const removePhotoBtn = document.createElement('button');
+    removePhotoBtn.textContent = 'Удалить фото';
+    removePhotoBtn.style.background = '#d9534f';
+    removePhotoBtn.style.color = '#fff';
+    removePhotoBtn.style.display = pendingPhoto ? 'inline-block' : 'none';
+
+    addPhotoBtn.onclick = () => fileInput.click();
+
+    fileInput.onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (!f.type.startsWith('image/')){
+        alert('Выберите файл изображения');
+        fileInput.value = '';
+        return;
+      }
+      const r = new FileReader();
+      r.onload = ev => {
+        pendingPhoto = ev.target.result;
+        photoPreview.src = pendingPhoto;
+        photoPreview.style.display = 'block';
+        addPhotoBtn.textContent = 'Заменить фото';
+        removePhotoBtn.style.display = 'inline-block';
+      };
+      r.readAsDataURL(f);
+    };
+
+    removePhotoBtn.onclick = () => {
+      pendingPhoto = '';
+      photoPreview.src = '';
+      photoPreview.style.display = 'none';
+      addPhotoBtn.textContent = 'Добавить фото';
+      removePhotoBtn.style.display = 'none';
+      fileInput.value = '';
+    };
+
+    photoActions.appendChild(addPhotoBtn);
+    photoActions.appendChild(removePhotoBtn);
+    photoActions.appendChild(fileInput);
+    photoBlock.appendChild(photoActions);
+    els.cardPhotoWrap.appendChild(photoBlock);
+
+    // --- Кнопка сохранения изменений ---
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = 'Сохранить изменения';
+    saveBtn.style.marginTop = '10px';
+    saveBtn.onclick = function(){
+      m.title = titleInput.value.trim() || 'Новая точка';
+      m.note = noteInput.value;
+      m.photo = pendingPhoto;
+      saveState();
+      renderMarkers();
+      applyFilter();
+      els.card.style.display = 'none';
+    };
+    els.cardPhotoWrap.appendChild(saveBtn);
+
+    // --- Кнопка удаления метки ---
+    const delBtn = document.createElement('button');
+    delBtn.textContent = 'Удалить метку';
+    delBtn.style.marginTop = '8px';
+    delBtn.style.backgroundColor = '#d9534f';
+    delBtn.style.color = 'white';
+    delBtn.style.border = 'none';
+    delBtn.style.padding = '6px 12px';
+    delBtn.style.borderRadius = '4px';
+    delBtn.style.cursor = 'pointer';
+    delBtn.onclick = function(e){
+      e.stopPropagation();
+      if (confirm('Удалить эту метку?')){
+        markers = markers.filter(marker => marker.id !== m.id);
+        saveState();
+        renderMarkers();
+        els.card.style.display = 'none';
+      }
+    };
+    els.cardPhotoWrap.appendChild(delBtn);
+
+    els.card.style.display = 'block';
+  }
+  els.closeCard.onclick = () => { els.card.style.display = 'none'; };
+
+  // --- Редактирование ---
+  els.toggleEdit.onclick = () => {
+    if (isEdit){
+      isEdit = false;
+      els.toggleEdit.textContent = 'Редактировать';
+      els.mapWrap.style.cursor = 'default';
+      els.mapWrap.onclick = null;
+      renderMarkers();
+      return;
+    }
+    els.authOverlay.style.display = 'flex';
+    els.pwd.focus();
+  };
+  els.enterAuth.onclick = function(){
+    if (els.pwd.value === PASSWORD){
+      els.authOverlay.style.display = 'none';
+      isEdit = true;
+      els.toggleEdit.textContent = 'Просмотр';
+      enableAdd();
+    } else alert('Неверный пароль');
+    els.pwd.value = '';
+  };
+  els.cancelAuth.onclick = () => {
+    els.authOverlay.style.display = 'none';
+    els.pwd.value = '';
+  };
+  function enableAdd(){
+    els.mapWrap.style.cursor = 'crosshair';
+    els.mapWrap.onclick = function(e){
+      if (e.target !== els.mapImg) return;
+      const rc = mapRect();
+      const wr2 = wr();
+      const x = Math.min(1, Math.max(0, (e.clientX - wr2.left - rc.left) / rc.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - wr2.top - rc.top) / rc.height));
+      let chosenTypeId = activeTypeId;
+      if (!chosenTypeId){
+        const checked = $$('#filterPanel input[type="checkbox"]:checked');
+        for (const chk of checked){
+          if (chk.dataset.typeId){ chosenTypeId = chk.dataset.typeId; break; }
+        }
+      }
+      if (!chosenTypeId && types.length) chosenTypeId = types[0].id;
+      const chosenType = types.find(t => t.id === chosenTypeId);
+      if (!chosenType) return;
+      const id = 'm' + Date.now();
+      const m = {
+        id, map_id: mapCfg.id, layer: currentLayer,
+        x, y, type: chosenTypeId, icon: chosenType.icon,
+        title: 'Новая точка', note: 'Заметка...', photo: ''
+      };
+      markers.push(m);
+      renderMarkers();
+      applyFilter();
+    };
+  }
+
+  // --- Диалог типов меток ---
+  els.addTypeBtn.onclick = () => {
+    els.typesList.innerHTML = '';
+    types.forEach(t => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 0;';
+      const img = document.createElement('img');
+      img.src = t.icon; img.width = 20; img.height = 20;
+      const span = document.createElement('span');
+      span.textContent = t.label;
+      const del = document.createElement('button');
+      del.textContent = '×';
+      del.onclick = () => {
+        types = types.filter(x => x.id !== t.id);
+        if (activeTypeId === t.id) activeTypeId = null;
+        els.addTypeBtn.click();
+      };
+      row.appendChild(img);
+      row.appendChild(span);
+      row.appendChild(del);
+      els.typesList.appendChild(row);
+    });
+    els.typesOverlay.style.display = 'flex';
+  };
+  els.addTypeSave.onclick = () => {
+    const label = els.newTypeLabel.value.trim();
+    if (!label) return;
+    const file = els.newTypeIcon.files[0];
+    const finish = (icon) => {
+      const id = 'custom_' + Date.now();
+      types.push({id, label, category:'custom', icon});
+      els.newTypeLabel.value = '';
+      els.newTypeIcon.value = '';
+      els.addTypeBtn.click();
+      renderTypes();
+      applyFilter();
+    };
+    if (file){
+      const r = new FileReader();
+      r.onload = ev => finish(ev.target.result);
+      r.readAsDataURL(file);
+    } else finish(svgIcon('+', '#4facfe'));
+  };
+  els.closeTypes.onclick = () => {
+    els.typesOverlay.style.display = 'none';
+    renderTypes();
+    applyFilter();
+  };
+
+  // --- Инициализация ---
+  MAPS.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.name;
+    els.mapSelect.appendChild(opt);
+  });
+  els.mapSelect.onchange = () => {
+    const m = MAPS.find(x => x.id === els.mapSelect.value);
+    if (m) setMap(m);
+  };
+
+  setMap(MAPS.find(m => m.id === 'customs'));
+  renderTypes();
+  loadState();
+})();
+</script>
+</body>
+</html>
+ 
