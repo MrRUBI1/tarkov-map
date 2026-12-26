@@ -1,7 +1,4 @@
 // server.js — WebSocket-сервер комнат для карты Таркова
-// Установка: npm init -y && npm i ws
-// Запуск: node server.js
-
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -22,7 +19,6 @@ const MIME = {
   '.webmanifest': 'application/manifest+json'
 };
 
-// code -> { host, clients: Map(ws -> {id, mapId, colorIndex}), markers: Map(id -> {id,type,x,y,ownerId,colorIndex,title}), mapId, nextColor }
 const rooms = new Map();
 
 function genCode(){
@@ -75,6 +71,7 @@ function handleClientMessage(ws, msg){
       host: ws,
       clients: new Map([[ws, { id: ws.meta.id, mapId: msg.mapId || 'customs', colorIndex: 0 }]]),
       markers: new Map(),
+      exitMarkers: new Map(),
       mapId: msg.mapId || 'customs',
       nextColor: 1
     });
@@ -100,7 +97,8 @@ function handleClientMessage(ws, msg){
       id: ws.meta.id,
       mapId: room.mapId,
       colorIndex: ci,
-      markers: Array.from(room.markers.values())
+      markers: Array.from(room.markers.values()),
+      exitMarkers: Array.from(room.exitMarkers.values())
     }));
     roomBroadcast(code, { type: 'peer_joined', id: ws.meta.id }, ws);
     return;
@@ -117,6 +115,26 @@ function handleClientMessage(ws, msg){
     return;
   }
 
+  if (type === 'set_exits'){
+    if (!ws.meta.isHost) return;
+    const list = Array.isArray(msg.markers) ? msg.markers : [];
+    room.exitMarkers = new Map();
+    list.forEach(m => {
+      if (!m || !m.id) return;
+      const em = {
+        id: String(m.id),
+        type: m.type || 'exit_pmc',
+        x: m.x, y: m.y,
+        ownerId: 'system',
+        title: m.title || ''
+      };
+      room.exitMarkers.set(em.id, em);
+    });
+    roomBroadcast(ws.meta.code, { type: 'exits_replaced', markers: Array.from(room.exitMarkers.values()) }, ws);
+    ws.send(JSON.stringify({ type: 'exits_replaced', markers: Array.from(room.exitMarkers.values()) }));
+    return;
+  }
+
   if (type === 'add_marker'){
     const m = {
       id: 'rm' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -124,6 +142,7 @@ function handleClientMessage(ws, msg){
       x: msg.x, y: msg.y,
       ownerId: ws.meta.id,
       colorIndex: (typeof ws.meta.colorIndex === 'number') ? ws.meta.colorIndex : 0,
+      color: msg.color || '',
       title: msg.title || ''
     };
     room.markers.set(m.id, m);
@@ -132,15 +151,35 @@ function handleClientMessage(ws, msg){
     return;
   }
 
+  // рисование: сегмент/точка
+  if (type === 'add_draw'){
+    const seg = {
+      id: 'dr' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      type: 'draw',
+      x: msg.x, y: msg.y,
+      x2: msg.x2, y2: msg.y2,
+      ownerId: ws.meta.id,
+      color: msg.color || '#ff3b3b',
+      colorIndex: (typeof ws.meta.colorIndex === 'number') ? ws.meta.colorIndex : 0,
+      title: ''
+    };
+    room.markers.set(seg.id, seg);
+    roomBroadcast(ws.meta.code, { type: 'marker_added', marker: seg }, ws);
+    ws.send(JSON.stringify({ type: 'marker_added', marker: seg }));
+    return;
+  }
+
   if (type === 'move_marker'){
     const m = room.markers.get(msg.id);
     if (!m) return;
     m.x = msg.x; m.y = msg.y;
-    roomBroadcast(ws.meta.code, { type: 'marker_moved', id: m.id, x: m.x, y: m.y }, ws);
+    if (typeof msg.x2 === 'number'){ m.x2 = msg.x2; m.y2 = msg.y2; }
+    roomBroadcast(ws.meta.code, { type: 'marker_moved', id: m.id, x: m.x, y: m.y, x2: m.x2, y2: m.y2 }, ws);
     return;
   }
 
   if (type === 'remove_marker'){
+    if (room.exitMarkers.has(msg.id)) return;
     const m = room.markers.get(msg.id);
     if (!m) return;
     room.markers.delete(msg.id);
@@ -150,7 +189,6 @@ function handleClientMessage(ws, msg){
   }
 
   if (type === 'clear_markers'){
-    // удалить все метки комнаты у всех
     room.markers.forEach((m, id) => {
       roomBroadcast(ws.meta.code, { type: 'marker_removed', id }, ws);
     });

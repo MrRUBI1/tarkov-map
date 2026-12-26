@@ -24,10 +24,12 @@ button{padding:6px 10px;border:none;border-radius:6px;cursor:pointer;}
 #mapWrap{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;background:#222;cursor:grab;contain:layout paint;}
 #mapWrap.panning{cursor:grabbing;}
 #mapWrap.edit-mode{cursor:crosshair;}
+#mapWrap.draw-mode{cursor:crosshair;}
 
 #mapViewport{position:absolute;left:0;top:0;will-change:left,top;}
 #mapImg{display:block;margin:0;padding:0;border:none;pointer-events:none;image-rendering:auto;}
 #markersLayer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:10;}
+#drawLayer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:9;}
 
 .marker{
   position:absolute;width:28px;height:28px;transform:translate3d(-50%,-50%,0);
@@ -39,24 +41,27 @@ button{padding:6px 10px;border:none;border-radius:6px;cursor:pointer;}
   position:absolute;width:28px;height:28px;transform:translate3d(-50%,-50%,0);
   display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:20px;line-height:1;
   background:transparent;border:none;pointer-events:auto;will-change:transform;user-select:none;
-  text-shadow:0 0 2px #000, 0 0 2px #000;contain:strict;
+  text-shadow:0 0 2px #000, 0 0 2px #000;overflow:visible;
 }
 .room-marker.self.c0{ color:#ff3b3b; }
 .room-marker.self.c1{ color:#ffd23b; }
 .room-marker.self.c2{ color:#ff5cc8; }
 .room-marker.self.c3{ color:#000000; text-shadow:0 0 3px #fff, 0 0 3px #fff; }
-.room-marker.self.c4{
-  color:transparent;
-  background:linear-gradient(90deg, #ff3b3b 0 50%, #000000 50% 100%);
-  -webkit-background-clip:text;
-  background-clip:text;
-  -webkit-text-fill-color:transparent;
-  text-shadow:none;
-  filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #fff);
-}
+.room-marker.self.c4{ color:#00e0d0; text-shadow:0 0 2px #000; }
 .room-marker.enemy{ color:#3b7bff; }
 .room-marker.dragging{cursor:grabbing;filter:brightness(1.2);}
 .room-marker.hover{ outline:2px solid #fff; border-radius:6px; }
+
+.room-marker.exit-img{padding:0;background:transparent;border:none;text-shadow:none;pointer-events:none;overflow:visible;}
+.room-marker.exit-img img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;}
+
+.room-marker .marker-label{
+  position:absolute;left:50%;top:-20px;transform:translateX(-50%);
+  font-size:11px;font-weight:normal;line-height:1;padding:2px 5px;border-radius:4px;
+  background:rgba(20,26,36,.9);color:#fff;border:1px solid rgba(79,172,254,.6);
+  white-space:nowrap;pointer-events:none;text-shadow:none;display:none;z-index:2;
+}
+body.show-marker-labels .room-marker.exit-img .marker-label{ display:block; }
 
 .card{position:fixed;left:0;top:0;max-width:360px;max-height:70vh;background:#fff;color:#111;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);padding:12px;z-index:100;display:none;overflow:auto;}
 .card.active{display:block;}
@@ -107,11 +112,15 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
 .marker-tip .tip-note{color:#cfd8e3;font-size:12px;margin-bottom:4px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto;}
 .marker-tip .tip-photo{display:block;max-width:220px;max-height:140px;object-fit:contain;border-radius:6px;border:1px solid #2e3b4e;margin-top:4px;pointer-events:auto;cursor:zoom-in;}
 
-.room-hint{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:40;background:rgba(20,26,36,.9);border:1px solid var(--accent);border-radius:8px;padding:6px 10px;font-size:12px;color:#cfd8e3;display:none;}
+.room-hint{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:40;background:rgba(20,26,36,.9);border:1px solid var(--accent);border-radius:8px;padding:6px 10px;font-size:12px;color:#cfd8e3;display:none;max-width:90vw;text-align:center;}
 .room-hint.show{display:block;}
+
+.color-picker{display:flex;gap:4px;align-items:center;}
+.color-btn{width:22px;height:22px;border-radius:50%;border:2px solid #2a3445;cursor:pointer;padding:0;}
+.color-btn.active{border-color:#fff;box-shadow:0 0 0 2px rgba(79,172,254,.7);}
 </style>
 </head>
-<body>
+<body class="show-marker-labels">
 <div id="app">
 <header>
   <select id="mapSelect"></select>
@@ -123,6 +132,9 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     <button id="addTypeBtn">Типы меток</button>
     <button id="bindFileBtn" title="Выбрать файл data.json для автосохранения">Автосохранение в файл</button>
     <button id="photosDirBtn" title="Выбрать папку для хранения фото">Папка для фото</button>
+    <button id="drawBtn">Рисовать</button>
+    <button id="clearDrawBtn">Очистить рисунки</button>
+    <div class="color-picker" id="colorPicker"></div>
   </div>
   <div id="roomBar">
     <button id="createRoomBtn">Создать комнату</button>
@@ -137,9 +149,10 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   <div id="mapViewport">
     <img id="mapImg" src="" alt="Карта">
   </div>
+  <div id="drawLayer"></div>
   <div id="markersLayer"></div>
   <button class="zoom-reset-btn" id="zoomResetBtn" title="Сбросить масштаб">Сброс</button>
-  <div class="room-hint" id="roomHint">Клавиши: Я/Z — метка «Я», П/G — «Противник», Delete — удалить метку под курсором, Э/' — удалить все метки (только клавиатура)</div>
+  <div class="room-hint" id="roomHint">Я/Z — «Я», П/G — «Противник», 0 — названия выходов, Delete — удалить под курсором, Э/' — удалить только «Я» и «Противник»</div>
 </div>
 <footer>Карта Таркова — прототип | Колесо мыши — зум, зажать и тянуть — панорама</footer>
 
@@ -189,9 +202,36 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   let myPeerId = null;
   let myColorIndex = 0;
   let roomMarkers = new Map();
+  let exitMarkers = new Map();
 
   let lastMapClient = {x: 0, y: 0, valid: false};
   let hoverRoomMarkerId = null;
+  let isHostFlag = false;
+  let showMarkerLabels = true;
+
+  let drawMode = false;
+  let drawColor = '#ff3b3b';
+  let drawSegments = [];
+
+  const COLOR_LIST = [
+    { key:'c0', value:'#ff3b3b', label:'Красный' },
+    { key:'c1', value:'#ffd23b', label:'Жёлтый' },
+    { key:'c2', value:'#ff5cc8', label:'Розовый' },
+    { key:'c3', value:'#000000', label:'Чёрный' },
+    { key:'c4', value:'#00e0d0', label:'Бирюзовый' }
+  ];
+
+  const EXIT_TYPES = ['exit_pmc', 'exit_scav', 'transition'];
+  const EXIT_ICONS = {
+    exit_pmc: 'metki/exitPMC.png',
+    exit_scav: 'metki/exitDikiy.png',
+    transition: 'metki/perehod.png'
+  };
+  const EXIT_LABELS = {
+    exit_pmc: 'Выход ЧВК',
+    exit_scav: 'Выход Диких',
+    transition: 'Переход'
+  };
 
   const MAPS = [
     {id:'customs',    name:'Таможня',        layers:[{key:'main', label:'', image:'tamoga_map.png'}]},
@@ -263,6 +303,9 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     addTypeBtn: document.getElementById('addTypeBtn'),
     bindFileBtn: document.getElementById('bindFileBtn'),
     photosDirBtn: document.getElementById('photosDirBtn'),
+    drawBtn: document.getElementById('drawBtn'),
+    clearDrawBtn: document.getElementById('clearDrawBtn'),
+    colorPicker: document.getElementById('colorPicker'),
     createRoomBtn: document.getElementById('createRoomBtn'),
     joinRoomBtn: document.getElementById('joinRoomBtn'),
     leaveRoomBtn: document.getElementById('leaveRoomBtn'),
@@ -273,6 +316,7 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     mapWrap: document.getElementById('mapWrap'),
     mapViewport: document.getElementById('mapViewport'),
     markersLayer: document.getElementById('markersLayer'),
+    drawLayer: document.getElementById('drawLayer'),
     mapImg: document.getElementById('mapImg'),
     zoomResetBtn: document.getElementById('zoomResetBtn'),
     card: document.getElementById('card'),
@@ -297,6 +341,34 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   function $(q){ return document.querySelector(q); }
   function $$(q){ return document.querySelectorAll(q); }
 
+  function initColorPicker(){
+    els.colorPicker.innerHTML = '';
+    COLOR_LIST.forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'color-btn' + (drawColor === c.value ? ' active' : '');
+      b.style.background = c.value;
+      b.title = c.label;
+      b.onclick = () => {
+        drawColor = c.value;
+        initColorPicker();
+        updateOwnColor();
+      };
+      els.colorPicker.appendChild(b);
+    });
+  }
+
+  function updateOwnColor(){
+    if (roomMode){
+      roomMarkers.forEach(m => {
+        if (m.type === 'self' && m.ownerId === myPeerId){
+          m.color = drawColor;
+          const el = document.querySelector('.room-marker[data-id="' + m.id + '"]');
+          if (el) el.style.color = drawColor;
+        }
+      });
+    }
+  }
+
   function wsConnect(){
     return new Promise((resolve, reject) => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -315,8 +387,35 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
 
   function clearRoomMarkersLocal(){
     roomMarkers.clear();
-    $$('.room-marker').forEach(e => e.remove());
+    $$('.room-marker:not(.exit-img)').forEach(e => e.remove());
     hoverRoomMarkerId = null;
+  }
+
+  function clearExitMarkersLocal(){
+    exitMarkers.clear();
+    $$('.room-marker.exit-img').forEach(e => e.remove());
+  }
+
+  function clearDrawLocal(){
+    drawSegments = [];
+    if (els.drawLayer) els.drawLayer.innerHTML = '';
+  }
+
+  function collectExitMarkers(){
+    const res = [];
+    markers.forEach(m => {
+      if (!EXIT_TYPES.includes(m.type)) return;
+      if (m.map_id && m.map_id !== mapCfg.id) return;
+      if (m.layer && m.layer !== currentLayer) return;
+      res.push({ id: m.id, type: m.type, x: m.x, y: m.y, title: m.title || '' });
+    });
+    return res;
+  }
+
+  function sendExitsToRoom(){
+    if (!roomMode || !ws || ws.readyState !== 1) return;
+    const list = collectExitMarkers();
+    ws.send(JSON.stringify({ type: 'set_exits', markers: list }));
   }
 
   function enterRoomUI(code){
@@ -341,6 +440,8 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     myPeerId = null;
     myColorIndex = 0;
     clearRoomMarkersLocal();
+    clearExitMarkersLocal();
+    clearDrawLocal();
     els.leaveRoomBtn.style.display = 'none';
     els.createRoomBtn.style.display = '';
     els.joinRoomBtn.style.display = '';
@@ -365,6 +466,7 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
         const m = MAPS.find(x => x.id === msg.mapId);
         if (m) setMap(m);
       }
+      sendExitsToRoom();
       return;
     }
     if (msg.type === 'room_joined'){
@@ -372,12 +474,15 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
       myColorIndex = (typeof msg.colorIndex === 'number') ? msg.colorIndex : 0;
       roomMarkers.clear();
       (msg.markers || []).forEach(m => roomMarkers.set(m.id, m));
+      exitMarkers.clear();
+      (msg.exitMarkers || []).forEach(m => exitMarkers.set(m.id, m));
       enterRoomUI(msg.code);
       if (msg.mapId){
         const m = MAPS.find(x => x.id === msg.mapId);
         if (m) setMap(m);
       }
       syncRoomMarkers();
+      renderExitMarkers();
       return;
     }
     if (msg.type === 'map_changed'){
@@ -387,26 +492,38 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
         setMap(m);
       }
       clearRoomMarkersLocal();
+      clearExitMarkersLocal();
+      clearDrawLocal();
+      if (ws && ws.readyState === 1 && isHostFlag) sendExitsToRoom();
+      return;
+    }
+    if (msg.type === 'exits_replaced'){
+      exitMarkers.clear();
+      (msg.markers || []).forEach(m => exitMarkers.set(m.id, m));
+      renderExitMarkers();
       return;
     }
     if (msg.type === 'marker_added'){
       roomMarkers.set(msg.marker.id, msg.marker);
-      renderOneRoomMarker(msg.marker);
+      if (msg.marker.type === 'draw') renderDrawSegment(msg.marker);
+      else renderOneRoomMarker(msg.marker);
       return;
     }
     if (msg.type === 'marker_moved'){
       const mm = roomMarkers.get(msg.id);
-      if (mm){ mm.x = msg.x; mm.y = msg.y; updateRoomMarkerEl(mm); }
+      if (mm){ mm.x = msg.x; mm.y = msg.y; if (typeof msg.x2 === 'number'){ mm.x2 = msg.x2; mm.y2 = msg.y2; } updateRoomMarkerEl(mm); }
       return;
     }
     if (msg.type === 'marker_removed'){
       roomMarkers.delete(msg.id);
-      const el = document.querySelector('.room-marker[data-id="' + msg.id + '"]');
+      const el = document.querySelector('.room-marker[data-id="' + msg.id + '"], .draw-seg[data-id="' + msg.id + '"]');
       if (el) el.remove();
+      redrawAllSegments();
       return;
     }
     if (msg.type === 'markers_cleared'){
       clearRoomMarkersLocal();
+      clearDrawLocal();
       return;
     }
     if (msg.type === 'room_closed'){
@@ -424,6 +541,7 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     if (!ws || ws.readyState !== 1){
       try { await wsConnect(); } catch(e){ alert('Не удалось подключиться к серверу'); return; }
     }
+    isHostFlag = true;
     ws.send(JSON.stringify({ type:'create_room', mapId: mapCfg ? mapCfg.id : 'customs' }));
   };
 
@@ -433,11 +551,13 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     if (!ws || ws.readyState !== 1){
       try { await wsConnect(); } catch(e){ alert('Не удалось подключиться к серверу'); return; }
     }
+    isHostFlag = false;
     ws.send(JSON.stringify({ type:'join_room', code }));
   };
 
   els.leaveRoomBtn.onclick = () => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'leave_room' }));
+    isHostFlag = false;
     exitRoomUI();
   };
 
@@ -457,7 +577,22 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     el.style.transform = 'translate3d(' + (pos.x - size/2) + 'px,' + (pos.y - size/2) + 'px,0)';
     el.style.width = size + 'px';
     el.style.height = size + 'px';
-    el.style.fontSize = Math.round(size * 0.72) + 'px';
+    if (!el.classList.contains('exit-img')) el.style.fontSize = Math.round(size * 0.72) + 'px';
+  }
+
+  function roomMarkerTitleFor(m){
+    if (m.title && String(m.title).trim() && String(m.title).trim().toLowerCase() !== 'новая точка') return String(m.title).trim();
+    if (m.type === 'enemy') return 'Противник';
+    if (m.type === 'self') return 'Я';
+    if (EXIT_LABELS[m.type]) return EXIT_LABELS[m.type];
+    return typeLabelFor(m);
+  }
+
+  function addMarkerLabel(el, text){
+    const lbl = document.createElement('div');
+    lbl.className = 'marker-label';
+    lbl.textContent = text;
+    el.appendChild(lbl);
   }
 
   function renderOneRoomMarker(m){
@@ -472,7 +607,9 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     el.className = cls;
     el.dataset.id = m.id;
     el.textContent = roomMarkerChar(m.type);
-    el.title = m.type === 'enemy' ? 'Противник' : 'Я';
+    el.title = '';
+    if (m.type === 'self' && m.color) el.style.color = m.color;
+    if (m.type !== 'self' && m.type !== 'enemy') addMarkerLabel(el, roomMarkerTitleFor(m));
     els.markersLayer.appendChild(el);
     updateRoomMarkerEl(m);
 
@@ -515,14 +652,73 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     });
   }
 
-  function syncRoomMarkers(){
-    $$('.room-marker').forEach(e => e.remove());
-    roomMarkers.forEach(m => renderOneRoomMarker(m));
+  function renderExitMarkers(){
+    if (!roomMode) return;
+    $$('.room-marker.exit-img').forEach(e => e.remove());
+    exitMarkers.forEach(m => {
+      const el = document.createElement('div');
+      el.className = 'room-marker exit-img';
+      el.dataset.id = m.id;
+      const img = document.createElement('img');
+      img.src = EXIT_ICONS[m.type] || FALLBACK_ICON;
+      img.alt = m.type;
+      img.onerror = () => { img.onerror = null; img.src = FALLBACK_ICON; };
+      el.appendChild(img);
+      el.title = '';
+      addMarkerLabel(el, roomMarkerTitleFor(m));
+      els.markersLayer.appendChild(el);
+      updateRoomMarkerEl(m);
+    });
   }
 
-  function updateRoomMarkersLayout(){
-    if (!roomMode) return;
-    roomMarkers.forEach(m => updateRoomMarkerEl(m));
+  function renderDrawSegment(seg){
+    if (!els.drawLayer) return;
+    const b = baseRect();
+    const x1 = b.left + panX + seg.x * b.width * zoom;
+    const y1 = b.top + panY + seg.y * b.height * zoom;
+    const x2 = b.left + panX + seg.x2 * b.width * zoom;
+    const y2 = b.top + panY + seg.y2 * b.height * zoom;
+    const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    line.setAttribute('stroke', seg.color || '#ff3b3b');
+    line.setAttribute('stroke-width', 3);
+    line.setAttribute('stroke-linecap', 'round');
+    line.setAttribute('data-id', seg.id || '');
+    line.style.pointerEvents = 'none';
+    els.drawLayer.appendChild(line);
+  }
+
+  function redrawAllSegments(){
+    if (!els.drawLayer) return;
+    els.drawLayer.innerHTML = '';
+    drawSegments.forEach(s => renderDrawSegment(s));
+    roomMarkers.forEach(m => { if (m.type === 'draw') renderDrawSegment(m); });
+  }
+
+  function startDrawAt(clientX, clientY){
+    if (!drawMode) return;
+    let last = null;
+    let prev = null;
+    function onMove(ev){
+      const x = ev.clientX, y = ev.clientY;
+      if (!last) last = {x: clientX, y: clientY};
+      const p1 = clientToMapXY(last.x, last.y);
+      const p2 = clientToMapXY(x, y);
+      const seg = { x: p1.x, y: p1.y, x2: p2.x, y2: p2.y, color: drawColor, id: 'dr' + Date.now() + '_' + Math.random().toString(36).slice(2,6) };
+      drawSegments.push(seg);
+      renderDrawSegment(seg);
+      if (roomMode && ws && ws.readyState === 1){
+        ws.send(JSON.stringify({ type:'add_draw', x: seg.x, y: seg.y, x2: seg.x2, y2: seg.y2, color: seg.color }));
+      }
+      last = {x, y};
+    }
+    function onUp(){
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+    }
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
   }
 
   const IDB_DB = 'tarkovMapDB', IDB_STORE = 'handles';
@@ -605,6 +801,7 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     els.mapViewport.style.left = (b.left + panX) + 'px'; els.mapViewport.style.top = (b.top + panY) + 'px';
     els.mapViewport.style.width = w + 'px'; els.mapViewport.style.height = h + 'px';
     els.zoomResetBtn.classList.toggle('show', zoom !== 1 || panX !== 0 || panY !== 0);
+    redrawAllSegments();
   }
 
   function markerScreenSize(){ return Math.min(36, 28 * (1 + Math.max(0, zoom - 3) * 0.06)); }
@@ -640,6 +837,7 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     if (e.target.closest('.marker')) return;
     if (e.target.closest('.room-marker')) return;
     if (e.button !== 0) return;
+    if (drawMode){ startDrawAt(e.clientX, e.clientY); return; }
     isPanning = true; movedDuringPan = false;
     panStart = {x:e.clientX, y:e.clientY, panX, panY};
     els.mapWrap.classList.add('panning');
@@ -854,12 +1052,14 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   function renderRoomTypes(){
     els.filterCategories.innerHTML = '';
     const catWrap = document.createElement('div'); catWrap.className = 'filter-category';
-    const catLabel = document.createElement('h4'); catLabel.textContent = 'Метки комнаты (только клавиатура)'; catWrap.appendChild(catLabel);
+    const catLabel = document.createElement('h4'); catLabel.textContent = 'Метки комнаты'; catWrap.appendChild(catLabel);
     const mk = (label) => { const item = document.createElement('label'); item.className = 'filter-item'; const span = document.createElement('span'); span.textContent = label; item.appendChild(span); catWrap.appendChild(item); };
     mk('Я/Z — метка «Я»');
     mk('П/G — метка «Противник»');
+    mk('0 — показать/скрыть названия выходов');
     mk('Delete — удалить метку под курсором');
-    mk("Э/' — удалить все метки");
+    mk("Э/' — удалить только «Я» и «Противник» (выходы остаются)");
+    mk('Рисование — кнопка «Рисовать» в шапке');
     els.filterCategories.appendChild(catWrap);
   }
 
@@ -929,17 +1129,16 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   function addRoomMarkerAt(clientX, clientY, mtype){
     if (!roomMode || !ws || ws.readyState !== 1) return;
     const {x, y} = clientToMapXY(clientX, clientY);
-    ws.send(JSON.stringify({ type:'add_marker', mtype, x, y, title: mtype === 'enemy' ? 'Противник' : 'Я' }));
+    ws.send(JSON.stringify({ type:'add_marker', mtype, x, y, title: mtype === 'enemy' ? 'Противник' : 'Я', color: mtype === 'self' ? drawColor : '' }));
   }
 
   function enableAdd(){
     els.mapWrap.onclick = function(e){
       if (movedDuringPan) return;
+      if (drawMode) return;
       if (e.target.closest('.marker')) return;
       if (e.target.closest('.room-marker')) return;
       if (e.target.closest('button')) return;
-
-      // в комнате клик по карте метки не ставит — только клавиши
       if (roomMode) return;
 
       const {x, y} = clientToMapXY(e.clientX, e.clientY);
@@ -954,40 +1153,58 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     };
   }
 
+  els.drawBtn.onclick = () => {
+    drawMode = !drawMode;
+    els.drawBtn.classList.toggle('active', drawMode);
+    els.drawBtn.style.background = drawMode ? '#4facfe' : '';
+    els.drawBtn.style.color = drawMode ? '#0b1018' : '';
+    els.mapWrap.classList.toggle('draw-mode', drawMode);
+  };
+  els.clearDrawBtn.onclick = () => {
+    drawSegments = [];
+    if (els.drawLayer) els.drawLayer.innerHTML = '';
+    if (roomMode && ws && ws.readyState === 1){
+      roomMarkers.forEach(m => {
+        if (m.type === 'draw' && m.ownerId === myPeerId){
+          ws.send(JSON.stringify({ type:'remove_marker', id: m.id }));
+        }
+      });
+    }
+  };
+
   document.addEventListener('keydown', (e) => {
     if (!roomMode) return;
-
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || (e.target && e.target.isContentEditable)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    const key = e.key;
-    const code = e.code;
+    const key = e.key, code = e.code;
+
+    if (key === '0' || code === 'Digit0' || code === 'Numpad0'){
+      e.preventDefault();
+      showMarkerLabels = !showMarkerLabels;
+      document.body.classList.toggle('show-marker-labels', showMarkerLabels);
+      return;
+    }
 
     if (key === 'Delete' || key === 'Backspace'){
       if (hoverRoomMarkerId){
         const m = roomMarkers.get(hoverRoomMarkerId);
-        if (m){
-          e.preventDefault();
-          if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'remove_marker', id: m.id }));
-        }
+        if (m){ e.preventDefault(); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'remove_marker', id: m.id })); }
       }
       return;
     }
-
     if (key === 'э' || key === 'Э' || code === 'Quote'){
       e.preventDefault();
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'clear_markers' }));
+      roomMarkers.forEach(m => {
+        if (m.type === 'self' || m.type === 'enemy'){
+          if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'remove_marker', id: m.id }));
+        }
+      });
       return;
     }
-
-    const isSelf = (key === 'я' || key === 'Я' || code === 'KeyZ');
-    const isEnemy = (key === 'п' || key === 'П' || code === 'KeyG');
-
-    if (!isSelf && !isEnemy) return;
-    if (!lastMapClient.valid) return;
-    e.preventDefault();
-    addRoomMarkerAt(lastMapClient.x, lastMapClient.y, isSelf ? 'self' : 'enemy');
+    if (key === 'я' || key === 'Я' || code === 'KeyZ'){ e.preventDefault(); addRoomMarkerAt(lastMapClient.x, lastMapClient.y, 'self'); return; }
+    if (key === 'п' || key === 'П' || code === 'KeyG'){ e.preventDefault(); addRoomMarkerAt(lastMapClient.x, lastMapClient.y, 'enemy'); return; }
   });
 
   els.addTypeBtn.onclick = () => {
@@ -1023,14 +1240,18 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     if (roomMode && ws && ws.readyState === 1){
       ws.send(JSON.stringify({ type:'set_map', mapId: id }));
       ws.send(JSON.stringify({ type:'clear_markers' }));
+      clearRoomMarkersLocal();
+      clearExitMarkersLocal();
+      clearDrawLocal();
+      if (isHostFlag) sendExitsToRoom();
     }
-    clearRoomMarkersLocal();
   };
 
   setMap(MAPS.find(m => m.id === 'customs'));
   renderTypes();
   loadState();
   applyTransform();
+  initColorPicker();
 
   (async () => { try { const handle = await idbGet('photosDir'); if (handle){ photosDirHandle = handle; resolvePhotoFiles(); } } catch(e){} })();
 })();
