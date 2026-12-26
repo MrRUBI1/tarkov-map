@@ -403,9 +403,10 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
 
   function collectExitMarkers(){
     const res = [];
+    const curMap = mapCfg ? mapCfg.id : 'customs';
     markers.forEach(m => {
       if (!EXIT_TYPES.includes(m.type)) return;
-      if (m.map_id && m.map_id !== mapCfg.id) return;
+      if (m.map_id && m.map_id !== curMap) return;
       if (m.layer && m.layer !== currentLayer) return;
       res.push({ id: m.id, type: m.type, x: m.x, y: m.y, title: m.title || '' });
     });
@@ -564,17 +565,25 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   function roomMarkerChar(type){ return type === 'enemy' ? 'П' : 'Я'; }
   function roomMarkerClass(type){ return type === 'enemy' ? 'enemy' : 'self'; }
 
+  function mapRect(){
+    const wr = els.mapWrap.getBoundingClientRect();
+    const ir = els.mapImg.getBoundingClientRect();
+    return { left: ir.left - wr.left, top: ir.top - wr.top, width: ir.width, height: ir.height };
+  }
+
   function roomMarkerScreenPos(m){
-    const b = baseRect();
-    return { x: b.left + panX + m.x * b.width * zoom, y: b.top + panY + m.y * b.height * zoom };
+    const rc = mapRect();
+    return { x: rc.left + m.x * rc.width, y: rc.top + m.y * rc.height };
   }
 
   function updateRoomMarkerEl(m){
     const el = document.querySelector('.room-marker[data-id="' + m.id + '"]');
     if (!el) return;
-    const pos = roomMarkerScreenPos(m);
+    const rc = mapRect();
     const size = markerScreenSize();
-    el.style.transform = 'translate3d(' + (pos.x - size/2) + 'px,' + (pos.y - size/2) + 'px,0)';
+    const sx = rc.left + m.x * rc.width;
+    const sy = rc.top  + m.y * rc.height;
+    el.style.transform = 'translate3d(' + (sx - size/2) + 'px,' + (sy - size/2) + 'px,0)';
     el.style.width = size + 'px';
     el.style.height = size + 'px';
     if (!el.classList.contains('exit-img')) el.style.fontSize = Math.round(size * 0.72) + 'px';
@@ -671,6 +680,12 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
     });
   }
 
+  function syncRoomMarkers(){
+    $$('.room-marker').forEach(e => e.remove());
+    roomMarkers.forEach(m => renderOneRoomMarker(m));
+    renderExitMarkers();
+  }
+
   function renderDrawSegment(seg){
     if (!els.drawLayer) return;
     const b = baseRect();
@@ -699,7 +714,6 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   function startDrawAt(clientX, clientY){
     if (!drawMode) return;
     let last = null;
-    let prev = null;
     function onMove(ev){
       const x = ev.clientX, y = ev.clientY;
       if (!last) last = {x: clientX, y: clientY};
@@ -807,13 +821,21 @@ footer{padding:8px 12px;background:var(--panel);text-align:right;font-size:13px;
   function markerScreenSize(){ return Math.min(36, 28 * (1 + Math.max(0, zoom - 3) * 0.06)); }
 
   function updateMarkersLayout(){
-    const b = baseRect(); const size = markerScreenSize();
+    const rc = mapRect();
+    const size = markerScreenSize();
     markerEls.forEach(({m, el}) => {
-      const sx = b.left + panX + m.x * b.width * zoom, sy = b.top + panY + m.y * b.height * zoom;
+      const sx = rc.left + m.x * rc.width;
+      const sy = rc.top  + m.y * rc.height;
       el.style.transform = 'translate3d(' + (sx - size/2) + 'px,' + (sy - size/2) + 'px,0)';
       el.style.width = size + 'px'; el.style.height = size + 'px';
     });
     updateRoomMarkersLayout();
+  }
+
+  function updateRoomMarkersLayout(){
+    if (!roomMode) return;
+    roomMarkers.forEach(m => updateRoomMarkerEl(m));
+    exitMarkers.forEach(m => updateRoomMarkerEl(m));
   }
 
   function resetZoom(){ zoom = 1; panX = 0; panY = 0; applyTransform(); updateMarkersLayout(); }
